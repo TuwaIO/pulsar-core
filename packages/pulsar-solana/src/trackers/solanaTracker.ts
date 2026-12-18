@@ -135,8 +135,8 @@ const finalizedChecksWithoutDetails = new WeakMap<object, number>();
  *   the details once `getTransaction` returns them), then: an on-chain error past `processed` calls `onFailure` with it right away;
  *   `finalized` with the details calls `onSuccess`. `finalized` without the details keeps polling for them and, on
  *   the 10th such check of the `tx` object (counted in memory), logs a warning and calls `onSuccess` without them. A
- *   transaction not finalized one hour after `localTimestamp` calls `onFailure` with its status; a finalized one never
- *   does.
+ *   transaction still unconfirmed (`processed` or unknown) one hour after `localTimestamp` calls `onFailure` with its
+ *   status; a `confirmed` (with `err: null`) or `finalized` one never fails on that timeout.
  *
  * Every terminal outcome stops polling with `withoutRemoving: true`, so the transaction is never removed.
  * - Errors of `getSignatureStatuses` and `getBlockHeight` are thrown, so the polling tracker retries and gives up after
@@ -301,8 +301,9 @@ export async function solanaFetcher({
     return;
   }
 
-  // Give up if the transaction is still not finalized one hour after it was sent
-  if (isExpired) {
+  // Never fail a transaction that has already reached `confirmed` (`err: null`) solely because local wall-clock
+  // time passed one hour: keep polling until `finalized` instead of falsely marking it Failed and risking a retry.
+  if (isExpired && typedStatus.confirmationStatus !== 'confirmed') {
     onFailure(typedStatus);
     stopPolling({ withoutRemoving: true });
   }
