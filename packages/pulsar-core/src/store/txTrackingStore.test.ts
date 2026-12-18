@@ -1513,6 +1513,52 @@ describe('a speed-up continues in a new record', () => {
     expect(vi.mocked(adapter.checkAndInitializeTrackerInStore).mock.lastCall?.[0].tx.txKey).toBe(OLD);
   });
 
+  it('breaks a 3-transaction repriced replacement cycle cleanly without overflowing the call stack', async () => {
+    const TX_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const TX_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const TX_C = '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+
+    setStoreState(store, {
+      transactionsPool: {
+        [TX_A]: {
+          ...original({ txKey: TX_A, hash: TX_A }),
+          pending: false,
+          status: TransactionStatus.Replaced,
+          replacedReason: 'repriced',
+          replacedTxHash: TX_B,
+        },
+        [TX_B]: {
+          ...original({ txKey: TX_B, hash: TX_B }),
+          pending: false,
+          status: TransactionStatus.Replaced,
+          replacedReason: 'repriced',
+          replacedTxHash: TX_C,
+        },
+        [TX_C]: original({ txKey: TX_C, hash: TX_C }),
+      },
+    });
+
+    expect(() =>
+      store.getState().updateTxParams(TX_C, {
+        status: TransactionStatus.Replaced,
+        replacedReason: 'repriced',
+        replacedTxHash: TX_A as never,
+        pending: false,
+      }),
+    ).not.toThrow();
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const pool = store.getState().transactionsPool as Record<string, EvmTransaction>;
+    expect(pool[TX_A].pending).toBe(true);
+    expect(pool[TX_A].status).toBeUndefined();
+    expect(pool[TX_A].replacedTxHash).toBeUndefined();
+    expect(pool[TX_C].status).toBe(TransactionStatus.Replaced);
+    expect(vi.mocked(adapter.checkAndInitializeTrackerInStore).mock.lastCall?.[0].tx.txKey).toBe(TX_A);
+  });
+
   it('a pending transaction from a remote history is normalized: strings would be refused when sent back', async () => {
     const store = createStore({ adapter: createAdapter() });
 

@@ -168,9 +168,11 @@ export function createPulsarStore<T extends Transaction>({
    * result, linked by `replaces`, with the callbacks of the old one. Only for `repriced`: a cancel or another transaction in
    * the nonce is not this operation, and "Success" on a transfer of nothing to oneself would be false.
    */
-  const followSpeedUp = (replaced: T) => {
+  const followSpeedUp = (replaced: T, visited = new Set<string>()) => {
     const { replacedTxHash, replacedReason } = replaced as unknown as EvmTransaction;
     if (replaced.status !== TransactionStatus.Replaced || replacedReason !== 'repriced' || !replacedTxHash) return;
+    if (visited.has(replaced.txKey)) return;
+    visited.add(replaced.txKey);
 
     const entry = trackerCallbacks.get(replaced.txKey);
     if (entry) trackerCallbacks.set(replacedTxHash, { callbacks: entry.callbacks, called: new Set() });
@@ -178,9 +180,22 @@ export function createPulsarStore<T extends Transaction>({
     const before = store.getState();
     const known = before.transactionsPool[replacedTxHash] as EvmTransaction | undefined;
 
-    // A reorganization brought the original back in place of its replacement: the two would be replaced by each other, and
-    // no record would say the money moved. The original is pending again.
-    if (known?.status === TransactionStatus.Replaced && known.replacedTxHash === replaced.txKey) {
+    // Detect any 2-tx or 3+ replacement cycle (e.g. from a chain reorg or merged history) so followSpeedUp
+    // never recurses infinitely; reopen the target transaction as pending instead.
+    const closesReplacementCycle = (start: EvmTransaction | undefined): boolean => {
+      const seen = new Set<string>(visited);
+      let cursor = start;
+      while (cursor?.status === TransactionStatus.Replaced && cursor.replacedTxHash) {
+        if (seen.has(cursor.replacedTxHash)) return true;
+        seen.add(cursor.replacedTxHash);
+        cursor = before.transactionsPool[cursor.replacedTxHash] as EvmTransaction | undefined;
+      }
+      return false;
+    };
+
+    // A reorganization brought an earlier transaction back in place of its replacement: the cycle would leave every
+    // record marked Replaced with none tracking the outcome. The target is pending again.
+    if (closesReplacementCycle(known)) {
       store.setState(
         produce(before, (draft) => {
           const reopened = draft.transactionsPool[replacedTxHash] as EvmTransaction | undefined;
@@ -222,7 +237,7 @@ export function createPulsarStore<T extends Transaction>({
       if (known.pending && !trackedTxKeys.has(replacedTxHash)) void startRestored(known as unknown as T);
       else if (!known.pending) {
         // Sped up again already: the callbacks go on to the last record, or nothing calls them with the real result
-        followSpeedUp(known as unknown as T);
+        followSpeedUp(known as unknown as T, visited);
         deliverResult(known as unknown as T);
       }
       return;
