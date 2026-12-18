@@ -4,7 +4,7 @@
  */
 
 import { TrackerCallbacks, Transaction, TransactionStatus, UpdatableTransactionFields } from '@tuwaio/pulsar-core';
-import { Config } from '@wagmi/core';
+import { Config, getClient } from '@wagmi/core';
 import dayjs from 'dayjs';
 import { Hex } from 'viem';
 
@@ -43,6 +43,13 @@ export async function trackOnChainStage<T extends Transaction>({
   isTxTracked?: (txKey: string) => boolean;
 } & TrackerCallbacks<T>): Promise<void> {
   if (config) {
+    // A missing chain in this page's wagmi config is a local limitation, not a transaction failure:
+    // skip evmTracker so an already-executed transaction is never falsely marked Failed.
+    if (!getClient(config, { chainId: tx.chainId as number })) {
+      console.warn(`[trackOnChainStage] Chain ${tx.chainId} is not configured here: ${tx.txKey} stays as it is.`);
+      return;
+    }
+
     return evmTracker({
       tx: {
         chainId: tx.chainId,

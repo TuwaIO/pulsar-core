@@ -11,7 +11,8 @@ import {
   TransactionStatus,
   TransactionTracker,
 } from '@tuwaio/pulsar-core';
-import { Config } from '@wagmi/core';
+import { Config, createConfig, http } from '@wagmi/core';
+import { mainnet } from 'viem/chains';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { erc4337Fetcher, Erc4337FetchResult, erc4337TrackerForStore } from './erc4337Tracker';
@@ -219,7 +220,10 @@ describe('erc4337Tracker', () => {
       TrackerCallbacks<EvmTransaction> & { tx: EvmTransaction; config?: Config };
 
     let mockParams: MockStoreParams;
-    const mockConfig = {} as Config;
+    const mockConfig = createConfig({
+      chains: [mainnet],
+      transports: { [mainnet.id]: http() },
+    });
 
     beforeEach(() => {
       mockParams = {

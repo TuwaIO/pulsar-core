@@ -11,7 +11,8 @@ import {
   TransactionStatus,
   TransactionTracker,
 } from '@tuwaio/pulsar-core';
-import { Config, getCallsStatus } from '@wagmi/core';
+import { Config, createConfig, getCallsStatus, http } from '@wagmi/core';
+import { baseSepolia } from 'viem/chains';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { createEip5792Fetcher, Eip5792FetchResult, eip5792Tracker, eip5792TrackerForStore } from './eip5792Tracker';
@@ -30,7 +31,10 @@ vi.mock('viem/actions', () => ({ getBlock: vi.fn().mockResolvedValue({ timestamp
 
 const BATCH_ID = '0x00000000000000000000000000000000000000000000000000000000000014a3';
 const TX_HASH = '0xa4a48b18bb9a79aa05c6049e4faaf707d905c44740c564aefe59ff1f243d04e9';
-const config = {} as Config;
+const config = createConfig({
+  chains: [baseSepolia],
+  transports: { [baseSepolia.id]: http() },
+});
 const receipt = (status: 'success' | 'reverted', transactionHash = TX_HASH) => ({
   logs: [],
   status,
