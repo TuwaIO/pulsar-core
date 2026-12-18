@@ -179,6 +179,36 @@ describe('erc4337Tracker', () => {
       });
       expect(onSuccess).not.toHaveBeenCalled();
     });
+
+    test('should keep UserOperation pending when receipt reports success without transactionHash', async () => {
+      const mockReceipt = {
+        success: true,
+        userOpHash: mockTx.txKey,
+        receipt: {},
+      };
+      mockGetUserOperationReceipt.mockResolvedValueOnce(mockReceipt);
+
+      const stopPolling = vi.fn();
+      const onSuccess = vi.fn();
+      const onFailure = vi.fn();
+      const onIntervalTick = vi.fn();
+
+      await erc4337Fetcher({
+        tx: mockTx,
+        stopPolling,
+        onSuccess,
+        onFailure,
+        onIntervalTick,
+      });
+
+      expect(stopPolling).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onFailure).not.toHaveBeenCalled();
+      expect(onIntervalTick).toHaveBeenCalledWith({
+        receipt: mockReceipt,
+        status: 'pending',
+      });
+    });
   });
 
   describe('erc4337TrackerForStore', () => {
@@ -387,6 +417,24 @@ describe('erc4337Tracker', () => {
         }),
       );
       expect(mockParams.onError).toHaveBeenCalled();
+    });
+
+    test('should not mark transaction Success when onSuccess receives no hash', async () => {
+      await erc4337TrackerForStore(mockParams);
+
+      const pollingConfig = vi.mocked(initializePollingTracker).mock.calls[0][0] as unknown as {
+        onSuccess: (res: Erc4337FetchResult) => Promise<void>;
+      };
+
+      await pollingConfig.onSuccess({
+        receipt: null,
+        status: 'success',
+        hash: undefined,
+      });
+
+      expect(mockParams.updateTxParams).not.toHaveBeenCalled();
+      expect(mockParams.onSuccess).not.toHaveBeenCalled();
+      expect(evmTracker).not.toHaveBeenCalled();
     });
   });
 });

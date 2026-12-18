@@ -132,6 +132,14 @@ export async function erc4337Fetcher<T extends Erc4337FetcherTx>({
     (receipt as unknown as { transactionHash?: Hex }).transactionHash) as Hex | undefined;
 
   if (receipt.success) {
+    if (!txHash) {
+      // Keep polling until the bundler returns the executing transaction hash for on-chain verification.
+      onIntervalTick?.({
+        receipt,
+        status: 'pending',
+      });
+      return;
+    }
     stopPolling({ withoutRemoving: true });
     onSuccess({
       receipt,
@@ -290,16 +298,7 @@ export async function erc4337TrackerForStore<T extends Transaction>({
       const hash = response.hash;
 
       if (!hash) {
-        const updatedTx = updateTx({
-          status: TransactionStatus.Success,
-          pending: false,
-          isError: false,
-          finishedTimestamp: dayjs().unix(),
-        });
-
-        if (onSuccess && updatedTx) {
-          onSuccess(updatedTx);
-        }
+        // Never mark a UserOperation terminally confirmed without an on-chain transaction hash.
         return;
       }
 

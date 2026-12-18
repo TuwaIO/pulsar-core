@@ -72,13 +72,16 @@ export function createEip5792Fetcher(config: Config) {
     const status = await getCallsStatus(config, { id: tx.txKey });
     const receipts = status.receipts ?? [];
     const hash = receipts.at(-1)?.transactionHash;
+    const hasRevertedReceipt = receipts.some((receipt) => receipt.status !== 'success');
 
-    if (status.status === 'success' && receipts.every((receipt) => receipt.status === 'success')) {
+    // Require at least one receipt and an executing transaction hash before treating a batch as succeeded;
+    // empty receipts or missing hashes stay pending instead of false-confirming the transaction.
+    if (status.status === 'success' && receipts.length > 0 && hash && !hasRevertedReceipt) {
       stopPolling({ withoutRemoving: true });
       onSuccess({ status: 'success', statusCode: status.statusCode, hash });
       return;
     }
-    if (status.status === 'failure' || (status.status === 'success' && receipts.length > 0)) {
+    if (status.status === 'failure' || (status.status === 'success' && hasRevertedReceipt)) {
       stopPolling({ withoutRemoving: true });
       onFailure({
         status: 'failed',
@@ -223,13 +226,7 @@ export async function eip5792TrackerForStore<T extends Transaction>({
     isAbandoned: createAbandonCheck(isTxTracked, tx.txKey),
     onSuccess: async ({ hash }) => {
       if (!hash) {
-        const updatedTx = updateTx({
-          status: TransactionStatus.Success,
-          pending: false,
-          isError: false,
-          finishedTimestamp: dayjs().unix(),
-        });
-        if (onSuccess && updatedTx) onSuccess(updatedTx);
+        // Never mark a call batch terminally confirmed without an executing transaction hash to verify on-chain.
         return;
       }
       updateTx({ hash });
