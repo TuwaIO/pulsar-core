@@ -11,7 +11,8 @@ import {
   TransactionStatus,
   TransactionTracker,
 } from '@tuwaio/pulsar-core';
-import { Config, getCallsStatus } from '@wagmi/core';
+import { Config, createConfig, getCallsStatus, http } from '@wagmi/core';
+import { baseSepolia } from 'viem/chains';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { createEip5792Fetcher, Eip5792FetchResult, eip5792Tracker, eip5792TrackerForStore } from './eip5792Tracker';
@@ -30,7 +31,10 @@ vi.mock('viem/actions', () => ({ getBlock: vi.fn().mockResolvedValue({ timestamp
 
 const BATCH_ID = '0x00000000000000000000000000000000000000000000000000000000000014a3';
 const TX_HASH = '0xa4a48b18bb9a79aa05c6049e4faaf707d905c44740c564aefe59ff1f243d04e9';
-const config = {} as Config;
+const config = createConfig({
+  chains: [baseSepolia],
+  transports: { [baseSepolia.id]: http() },
+});
 const receipt = (status: 'success' | 'reverted', transactionHash = TX_HASH) => ({
   logs: [],
   status,
@@ -111,6 +115,35 @@ describe('eip5792Tracker', () => {
       const { onFailure, onSuccess } = await fetch();
       expect(onSuccess).not.toHaveBeenCalled();
       expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', hash: TX_HASH }));
+    });
+
+    test('keeps the batch pending when status is success with empty or missing receipts', async () => {
+      callsStatus({ status: 'success', statusCode: 200, receipts: [] });
+      const empty = await fetch();
+      expect(empty.stopPolling).not.toHaveBeenCalled();
+      expect(empty.onSuccess).not.toHaveBeenCalled();
+      expect(empty.onFailure).not.toHaveBeenCalled();
+      expect(empty.onIntervalTick).toHaveBeenCalledWith({ status: 'pending', statusCode: 200 });
+
+      callsStatus({ status: 'success', statusCode: 200 });
+      const missing = await fetch();
+      expect(missing.stopPolling).not.toHaveBeenCalled();
+      expect(missing.onSuccess).not.toHaveBeenCalled();
+      expect(missing.onFailure).not.toHaveBeenCalled();
+      expect(missing.onIntervalTick).toHaveBeenCalledWith({ status: 'pending', statusCode: 200 });
+    });
+
+    test('keeps the batch pending when a success receipt omits transactionHash', async () => {
+      callsStatus({
+        status: 'success',
+        statusCode: 200,
+        receipts: [{ ...receipt('success'), transactionHash: undefined }],
+      });
+      const res = await fetch();
+      expect(res.stopPolling).not.toHaveBeenCalled();
+      expect(res.onSuccess).not.toHaveBeenCalled();
+      expect(res.onFailure).not.toHaveBeenCalled();
+      expect(res.onIntervalTick).toHaveBeenCalledWith({ status: 'pending', statusCode: 200 });
     });
 
     test('rethrows when the wallet cannot be asked, so the polling tracker counts a failed attempt', async () => {
@@ -218,6 +251,19 @@ describe('eip5792Tracker', () => {
       );
       expect(params.onError).toHaveBeenCalled();
       expect(params.removeTxFromPool).not.toHaveBeenCalled();
+    });
+
+    test('does not mark the transaction Success if onSuccess is invoked without a hash', async () => {
+      await eip5792TrackerForStore(params);
+      const polling = vi.mocked(initializePollingTracker).mock.calls[0][0] as unknown as {
+        onSuccess: (result: Eip5792FetchResult) => Promise<void>;
+      };
+
+      await polling.onSuccess({ status: 'success', statusCode: 200, hash: undefined });
+
+      expect(params.updateTxParams).not.toHaveBeenCalled();
+      expect(params.onSuccess).not.toHaveBeenCalled();
+      expect(evmTracker).not.toHaveBeenCalled();
     });
   });
 });

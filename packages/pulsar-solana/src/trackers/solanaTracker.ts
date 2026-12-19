@@ -135,8 +135,8 @@ const finalizedChecksWithoutDetails = new WeakMap<object, number>();
  *   the details once `getTransaction` returns them), then: an on-chain error past `processed` calls `onFailure` with it right away;
  *   `finalized` with the details calls `onSuccess`. `finalized` without the details keeps polling for them and, on
  *   the 10th such check of the `tx` object (counted in memory), logs a warning and calls `onSuccess` without them. A
- *   transaction not finalized one hour after `localTimestamp` calls `onFailure` with its status; a finalized one never
- *   does.
+ *   transaction still unconfirmed (`processed` or unknown) one hour after `localTimestamp` calls `onFailure` with its
+ *   status; a `confirmed` (with `err: null`) or `finalized` one never fails on that timeout.
  *
  * Every terminal outcome stops polling with `withoutRemoving: true`, so the transaction is never removed.
  * - Errors of `getSignatureStatuses` and `getBlockHeight` are thrown, so the polling tracker retries and gives up after
@@ -301,8 +301,9 @@ export async function solanaFetcher({
     return;
   }
 
-  // Give up if the transaction is still not finalized one hour after it was sent
-  if (isExpired) {
+  // Never fail a transaction that has already reached `confirmed` (`err: null`) solely because local wall-clock
+  // time passed one hour: keep polling until `finalized` instead of falsely marking it Failed and risking a retry.
+  if (isExpired && typedStatus.confirmationStatus !== 'confirmed') {
     onFailure(typedStatus);
     stopPolling({ withoutRemoving: true });
   }
@@ -322,8 +323,9 @@ export async function solanaFetcher({
  * error, within seconds instead of an hour.
  *
  * An RPC outage says nothing about the transaction, so errors of `getSignatureStatuses` or `getBlockHeight` never end
- * tracking. When it is not finalized one hour after `localTimestamp`, long past any blockhash lifetime, the transaction is
- * marked `Failed` and stays in the pool. The callbacks receive the
+ * tracking. When it is still unknown or only `processed` one hour after `localTimestamp`, long past any blockhash
+ * lifetime, the transaction is marked `Failed` and stays in the pool; one that has already reached `confirmed` without
+ * an on-chain error keeps polling until `finalized`. The callbacks receive the
  * transaction with every update written by the tracker; `onError` receives the on-chain error, or an `Error` when the
  * transaction expired or tracking timed out. An on-chain error is written with the message
  * `The transaction failed on the chain: ...`, naming the error as the node gave it.

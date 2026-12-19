@@ -2,7 +2,7 @@
 
 > **EvmTransaction** = [`BaseTransaction`](/packages/pulsar-core/type-aliases/BaseTransaction.md) & `object`
 
-Defined in: [packages/pulsar-core/src/types.ts:158](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L158)
+Defined in: packages/pulsar-core/src/types.ts:158
 
 An EVM transaction. Trackers fill the on-chain fields (`hash`, `nonce`, fees, `to`, `value`, `input`) once the
 transaction details are available.
@@ -19,9 +19,8 @@ Always `OrbitAdapter.EVM`.
 
 > `optional` **bundlerUrl?**: `string`
 
-Custom bundler RPC URL used to track an ERC-4337 UserOperation. Stored with the transaction, so it is persisted to
-`localStorage` and passed to `onRemoteCreate` (a backend can track through the same bundler). Keep API keys out of
-this URL; pass them as `pimlicoApiKey`.
+Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction so
+tracking can resume after a reload, but never passed to `onRemoteCreate` because bundler URLs may carry API keys.
 
 ### hash?
 

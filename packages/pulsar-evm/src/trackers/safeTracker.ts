@@ -3,7 +3,7 @@
  * `safeTxHash`.
  */
 
-import { normalizeError, OrbitAdapter } from '@tuwaio/orbit-core';
+import { normalizeError, OrbitAdapter, toEvmChainId } from '@tuwaio/orbit-core';
 import {
   createAbandonCheck,
   createTxUpdater,
@@ -158,14 +158,16 @@ export const createSafeFetcher = ({
     onReplaced,
     onIntervalTick,
   }: PollingFetcherParams<SafeTxStatusResponse, Pick<Transaction, 'txKey' | 'chainId' | 'from'>>): Promise<void> => {
-    const baseUrl = SafeTransactionServiceUrls[tx.chainId as number];
+    // Normalize numeric, decimal-string, and CAIP-2 chain IDs (e.g. "eip155:1") before Safe service lookup.
+    const chainId = toEvmChainId(tx.chainId);
+    const baseUrl = chainId === undefined ? undefined : SafeTransactionServiceUrls[chainId];
     if (!baseUrl) {
       // No later check can change this, unlike a service that is down: it must not poll forever
       throw new FinalPollingError(`Safe Transaction Service URL not found for chainId: ${tx.chainId}`);
     }
 
-    // 1. Fetch the status of the primary transaction.
-    const primaryTxResponse = await fetch(`${baseUrl}/multisig-transactions/${tx.txKey}/`);
+    // 1. Fetch the status of the primary transaction (encode txKey to prevent path/query injection).
+    const primaryTxResponse = await fetch(`${baseUrl}/multisig-transactions/${encodeURIComponent(tx.txKey)}/`);
     if (!primaryTxResponse.ok) {
       // Treat 404 as a terminal failure (the service does not know the transaction).
       if (primaryTxResponse.status === 404) {
@@ -190,10 +192,17 @@ export const createSafeFetcher = ({
 
     // 2. Check if the primary transaction itself has been executed.
     if (safeStatus.isExecuted) {
-      if (safeStatus.isSuccessful) {
+      if (safeStatus.isSuccessful === true) {
+        // Keep polling until the Safe Transaction Service indexes the executing on-chain transaction hash.
+        if (!safeStatus.transactionHash) {
+          return;
+        }
         onSuccess(safeStatus);
-      } else {
+      } else if (safeStatus.isSuccessful === false) {
         onFailure(safeStatus);
+      } else {
+        // Execution outcome is not indexed yet (isSuccessful === null); keep polling.
+        return;
       }
       stopPolling({ withoutRemoving: true });
       return;
@@ -201,9 +210,10 @@ export const createSafeFetcher = ({
 
     // 3. If still pending, check for replacements.
     // This is necessary because another transaction with the same nonce might have been executed.
+    const safeAddress = isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from;
     const nonceTxsResponse = await fetch(
       // Checksummed: the service answers nothing for a lower-case address, so a replaced proposal was never seen
-      `${baseUrl}/safes/${isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from}/multisig-transactions/?nonce=${safeStatus.nonce}`,
+      `${baseUrl}/safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${encodeURIComponent(String(safeStatus.nonce))}`,
     );
     if (!nonceTxsResponse.ok) {
       throw new Error(`Safe API (nonce check) responded with status: ${nonceTxsResponse.status}`);
@@ -276,11 +286,23 @@ export function safeTrackerForStore<T extends Transaction>({
   pendingTimeoutMs = null,
   notFoundGraceMs = STORE_NOT_FOUND_GRACE_MS,
   isTxTracked,
+  releaseTrackedTx,
 }: Pick<ITxTrackingStore<T>, 'updateTxParams' | 'removeTxFromPool' | 'transactionsPool'> &
   Partial<Pick<ITxTrackingStore<T>, 'isTxTracked'>> & {
     tx: T;
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T> &
   SafeTrackerOptions) {
+  const chainId = toEvmChainId(tx.chainId);
+  if (chainId === undefined || !SafeTransactionServiceUrls[chainId]) {
+    // A chain not listed in SafeTransactionServiceUrls is a tracker coverage limitation, not a failed execution:
+    // keep the transaction pending instead of failing via FinalPollingError, and release trackedTxKeys so remote
+    // sync or another tab can still resolve it.
+    console.warn(`[safeTracker] Chain ${tx.chainId} has no Safe Transaction Service URL: ${tx.txKey} stays pending.`);
+    releaseTrackedTx?.(tx.txKey);
+    return;
+  }
+
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
 
   return initializePollingTracker<SafeTxStatusResponse, T>({

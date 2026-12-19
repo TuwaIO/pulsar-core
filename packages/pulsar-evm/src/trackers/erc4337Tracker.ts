@@ -3,7 +3,7 @@
  * `bundlerUrl` or Pimlico) and, once the UserOperation is bundled, tracks the bundle transaction on-chain.
  */
 
-import { normalizeError } from '@tuwaio/orbit-core';
+import { normalizeError, toEvmChainId } from '@tuwaio/orbit-core';
 import { createBundlerRpcClient } from '@tuwaio/orbit-evm';
 import {
   createAbandonCheck,
@@ -74,9 +74,11 @@ export async function erc4337Fetcher<T extends Erc4337FetcherTx>({
   onIntervalTick,
 }: PollingFetcherParams<Erc4337FetchResult, T>): Promise<void> {
   const rawChainId = tx.chainId;
-  const chainId = typeof rawChainId === 'number' ? rawChainId : parseInt(String(rawChainId), 10);
+  // Use toEvmChainId so CAIP-2 string chain IDs (e.g. "eip155:1") parse cleanly and malformed strings
+  // with a numeric prefix (e.g. "10abc") are rejected instead of truncated by parseInt.
+  const chainId = toEvmChainId(rawChainId);
 
-  if (!chainId || Number.isNaN(chainId)) {
+  if (chainId === undefined) {
     stopPolling({ withoutRemoving: true });
     onFailure({
       receipt: null,
@@ -132,6 +134,14 @@ export async function erc4337Fetcher<T extends Erc4337FetcherTx>({
     (receipt as unknown as { transactionHash?: Hex }).transactionHash) as Hex | undefined;
 
   if (receipt.success) {
+    if (!txHash) {
+      // Keep polling until the bundler returns the executing transaction hash for on-chain verification.
+      onIntervalTick?.({
+        receipt,
+        status: 'pending',
+      });
+      return;
+    }
     stopPolling({ withoutRemoving: true });
     onSuccess({
       receipt,
@@ -227,6 +237,8 @@ export type Erc4337TrackerForStoreParams<T extends Transaction> = Pick<
     tx: T;
     /** The wagmi config, used for the on-chain stage. Without it, the transaction succeeds as soon as it is bundled. */
     config?: Config;
+    /** Releases `txKey` from the store's tracked set if stage 2 exits early without starting an on-chain watcher. */
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
 
 /**
@@ -253,6 +265,7 @@ export async function erc4337TrackerForStore<T extends Transaction>({
   updateTxParams,
   transactionsPool,
   isTxTracked,
+  releaseTrackedTx,
   onSuccess,
   onError,
   onReplaced,
@@ -260,7 +273,17 @@ export async function erc4337TrackerForStore<T extends Transaction>({
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
 
   const runOnChainStage = (txHash: Hex) =>
-    trackOnChainStage({ tx, hash: txHash, config, updateTx, isTxTracked, onSuccess, onError, onReplaced });
+    trackOnChainStage({
+      tx,
+      hash: txHash,
+      config,
+      updateTx,
+      isTxTracked,
+      releaseTrackedTx,
+      onSuccess,
+      onError,
+      onReplaced,
+    });
 
   const evmTx = tx as unknown as EvmTransaction;
 
@@ -268,6 +291,7 @@ export async function erc4337TrackerForStore<T extends Transaction>({
   if (evmTx.hash) {
     // Not awaited: whoever starts a tracker must not wait for a transaction that may stay pending for long
     void runOnChainStage(evmTx.hash).catch((error: unknown) => {
+      releaseTrackedTx?.(tx.txKey);
       console.error(`[Pulsar] A tracker stopped with an error: ${error instanceof Error ? error.name : 'Unknown'}.`);
     });
     return;
@@ -290,16 +314,7 @@ export async function erc4337TrackerForStore<T extends Transaction>({
       const hash = response.hash;
 
       if (!hash) {
-        const updatedTx = updateTx({
-          status: TransactionStatus.Success,
-          pending: false,
-          isError: false,
-          finishedTimestamp: dayjs().unix(),
-        });
-
-        if (onSuccess && updatedTx) {
-          onSuccess(updatedTx);
-        }
+        // Never mark a UserOperation terminally confirmed without an on-chain transaction hash.
         return;
       }
 

@@ -72,13 +72,16 @@ export function createEip5792Fetcher(config: Config) {
     const status = await getCallsStatus(config, { id: tx.txKey });
     const receipts = status.receipts ?? [];
     const hash = receipts.at(-1)?.transactionHash;
+    const hasRevertedReceipt = receipts.some((receipt) => receipt.status !== 'success');
 
-    if (status.status === 'success' && receipts.every((receipt) => receipt.status === 'success')) {
+    // Require at least one receipt and an executing transaction hash before treating a batch as succeeded;
+    // empty receipts or missing hashes stay pending instead of false-confirming the transaction.
+    if (status.status === 'success' && receipts.length > 0 && hash && !hasRevertedReceipt) {
       stopPolling({ withoutRemoving: true });
       onSuccess({ status: 'success', statusCode: status.statusCode, hash });
       return;
     }
-    if (status.status === 'failure' || (status.status === 'success' && receipts.length > 0)) {
+    if (status.status === 'failure' || (status.status === 'success' && hasRevertedReceipt)) {
       stopPolling({ withoutRemoving: true });
       onFailure({
         status: 'failed',
@@ -170,6 +173,8 @@ export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
     tx: T;
     /** The wagmi config with the wallet that sent the batch; also used for the on-chain stage. */
     config: Config;
+    /** Releases `txKey` from the store's tracked set if stage 2 exits early without starting an on-chain watcher. */
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
 
 /**
@@ -194,19 +199,21 @@ export async function eip5792TrackerForStore<T extends Transaction>({
   updateTxParams,
   transactionsPool,
   isTxTracked,
+  releaseTrackedTx,
   onSuccess,
   onError,
   onReplaced,
 }: Eip5792TrackerForStoreParams<T>): Promise<void> {
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
   const onChain = (hash: Hex) =>
-    trackOnChainStage({ tx, hash, config, updateTx, isTxTracked, onSuccess, onError, onReplaced });
+    trackOnChainStage({ tx, hash, config, updateTx, isTxTracked, releaseTrackedTx, onSuccess, onError, onReplaced });
 
   // Resumed after a reload with the executing transaction known: only the on-chain stage is left
   const known = (tx as unknown as EvmTransaction).hash;
   if (known) {
     // Not awaited: whoever starts a tracker must not wait for a transaction that may stay pending for long
     void onChain(known).catch((error: unknown) => {
+      releaseTrackedTx?.(tx.txKey);
       console.error(`[Pulsar] A tracker stopped with an error: ${error instanceof Error ? error.name : 'Unknown'}.`);
     });
     return;
@@ -223,13 +230,7 @@ export async function eip5792TrackerForStore<T extends Transaction>({
     isAbandoned: createAbandonCheck(isTxTracked, tx.txKey),
     onSuccess: async ({ hash }) => {
       if (!hash) {
-        const updatedTx = updateTx({
-          status: TransactionStatus.Success,
-          pending: false,
-          isError: false,
-          finishedTimestamp: dayjs().unix(),
-        });
-        if (onSuccess && updatedTx) onSuccess(updatedTx);
+        // Never mark a call batch terminally confirmed without an executing transaction hash to verify on-chain.
         return;
       }
       updateTx({ hash });

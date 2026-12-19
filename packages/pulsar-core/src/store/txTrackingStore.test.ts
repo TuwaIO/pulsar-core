@@ -320,14 +320,14 @@ describe('txTrackingStore remote sync', () => {
     expect(store.getState().unsyncedTxKeys?.[txHash]).toBeUndefined();
   });
 
-  it('never sends pimlicoApiKey, or the gelatoApiKey of a record an older version saved, to onRemoteCreate', async () => {
+  it('never sends pimlicoApiKey, bundlerUrl, or legacy gelatoApiKey/rpcUrl to onRemoteCreate', async () => {
     const onRemoteCreate = vi.fn().mockResolvedValue(undefined);
     const store = createStore({ onRemoteCreate });
 
     await store.getState().addTxToPool({
       ...createTransaction(),
       pimlicoApiKey: 'pim_secret',
-      bundlerUrl: 'https://bundler.example',
+      bundlerUrl: 'https://bundler.example/v2?apikey=secret',
       gelatoApiKey: 'gelato_secret',
       rpcUrl: 'https://rpc.example/secret-key',
     } as EvmTransaction);
@@ -336,11 +336,11 @@ describe('txTrackingStore remote sync', () => {
     const sentTx = onRemoteCreate.mock.calls[0][0] as Record<string, unknown>;
     expect(sentTx).not.toHaveProperty('pimlicoApiKey');
     expect(sentTx).not.toHaveProperty('gelatoApiKey');
-    // On a record an older version saved: an endpoint can hold a key
     expect(sentTx).not.toHaveProperty('rpcUrl');
-    expect(sentTx.bundlerUrl).toBe('https://bundler.example');
-    // The local copy keeps the key, so tracking can resume after a reload.
+    expect(sentTx).not.toHaveProperty('bundlerUrl');
+    // The local copy keeps the key and bundler URL, so tracking can resume after a reload.
     expect(store.getState().transactionsPool[txHash].pimlicoApiKey).toBe('pim_secret');
+    expect(store.getState().transactionsPool[txHash].bundlerUrl).toBe('https://bundler.example/v2?apikey=secret');
   });
 
   it('does not send a transaction twice while its first sync is in flight', async () => {
@@ -1513,6 +1513,52 @@ describe('a speed-up continues in a new record', () => {
     expect(vi.mocked(adapter.checkAndInitializeTrackerInStore).mock.lastCall?.[0].tx.txKey).toBe(OLD);
   });
 
+  it('breaks a 3-transaction repriced replacement cycle cleanly without overflowing the call stack', async () => {
+    const TX_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const TX_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const TX_C = '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+
+    setStoreState(store, {
+      transactionsPool: {
+        [TX_A]: {
+          ...original({ txKey: TX_A, hash: TX_A }),
+          pending: false,
+          status: TransactionStatus.Replaced,
+          replacedReason: 'repriced',
+          replacedTxHash: TX_B,
+        },
+        [TX_B]: {
+          ...original({ txKey: TX_B, hash: TX_B }),
+          pending: false,
+          status: TransactionStatus.Replaced,
+          replacedReason: 'repriced',
+          replacedTxHash: TX_C,
+        },
+        [TX_C]: original({ txKey: TX_C, hash: TX_C }),
+      },
+    });
+
+    expect(() =>
+      store.getState().updateTxParams(TX_C, {
+        status: TransactionStatus.Replaced,
+        replacedReason: 'repriced',
+        replacedTxHash: TX_A as never,
+        pending: false,
+      }),
+    ).not.toThrow();
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const pool = store.getState().transactionsPool as Record<string, EvmTransaction>;
+    expect(pool[TX_A].pending).toBe(true);
+    expect(pool[TX_A].status).toBeUndefined();
+    expect(pool[TX_A].replacedTxHash).toBeUndefined();
+    expect(pool[TX_C].status).toBe(TransactionStatus.Replaced);
+    expect(vi.mocked(adapter.checkAndInitializeTrackerInStore).mock.lastCall?.[0].tx.txKey).toBe(TX_A);
+  });
+
   it('a pending transaction from a remote history is normalized: strings would be refused when sent back', async () => {
     const store = createStore({ adapter: createAdapter() });
 
@@ -1693,6 +1739,106 @@ describe('what the audit found in the store', () => {
     });
     expect(store.getState().transactionsPool['0xfail'].error).toBeUndefined();
     expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops stale isError and error from a remote Success record when healing a local Failed', async () => {
+    const store = await failedHere();
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xfail',
+        status: TransactionStatus.Success,
+        pending: false,
+        isError: true,
+        error: { message: 'stale error from previous attempt', raw: {} },
+      }),
+    ]);
+    expect(store.getState().transactionsPool['0xfail']).toMatchObject({
+      status: TransactionStatus.Success,
+      pending: false,
+      isError: false,
+    });
+    expect(store.getState().transactionsPool['0xfail'].error).toBeUndefined();
+  });
+
+  it('clears stale isError and error and does not fire onError when healing local Failed to healthy remote Replaced', async () => {
+    const onError = vi.fn();
+    const onReplaced = vi.fn();
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+
+    await store.getState().executeTxAction({
+      actionFunction: async () => '0xfail',
+      params: createValidParams(),
+      onError,
+      onReplaced,
+    });
+
+    // Local tracker timed out and marked the transaction Failed without triggering onError yet (e.g. from another source).
+    store.getState().updateTxParams('0xfail', {
+      status: TransactionStatus.Failed,
+      pending: false,
+      isError: true,
+      error: { message: 'lost sight' },
+    } as never);
+
+    // Remote backend heals it to a healthy speed-up replacement with no error payload.
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xfail',
+        status: TransactionStatus.Replaced,
+        pending: false,
+        replacedReason: 'repriced',
+        replacedTxHash: '0xnew',
+      }),
+    ]);
+
+    const healed = store.getState().transactionsPool['0xfail'] as EvmTransaction;
+    expect(healed.status).toBe(TransactionStatus.Replaced);
+    expect(healed.isError).toBe(false);
+    expect(healed.error).toBeUndefined();
+    expect(onReplaced).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('releases trackedTxKeys when a tracker exits early via false return so remote updates can heal and init can retry', async () => {
+    const checkAndInitializeTrackerInStore = vi.fn().mockReturnValueOnce(false).mockResolvedValueOnce(undefined);
+    const store = createStore({
+      adapter: createAdapter({ checkAndInitializeTrackerInStore }),
+    });
+    await store.getState().addTxToPool(createTransaction({ txKey: '0xunconfigured' }));
+
+    await store.getState().initializeTransactionsPool();
+    expect(store.getState().isTxTracked('0xunconfigured')).toBe(false);
+
+    // Because it is not tracked locally, remote Failed can heal it instead of being ignored.
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xunconfigured',
+        pending: false,
+        status: TransactionStatus.Failed,
+        isError: true,
+      }),
+    ]);
+    expect(store.getState().transactionsPool['0xunconfigured'].status).toBe(TransactionStatus.Failed);
+  });
+
+  it('ignores a remote Replaced with replacedReason "unknown" while a local tracker is running', async () => {
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+    await store.getState().addTxToPool(createTransaction({ txKey: '0xtracked' }));
+    await store.getState().initializeTransactionsPool();
+
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xtracked',
+        pending: false,
+        status: TransactionStatus.Replaced,
+        replacedReason: 'unknown',
+      }),
+    ]);
+
+    expect(store.getState().transactionsPool['0xtracked'].pending).toBe(true);
+    expect(store.getState().transactionsPool['0xtracked'].status).toBeUndefined();
   });
 
   it('keeps a local Failed against a server that proves nothing more', async () => {

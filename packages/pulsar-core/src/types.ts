@@ -198,9 +198,8 @@ export type EvmTransaction = BaseTransaction & {
   /** The native value sent, in wei, as a decimal string. */
   value?: string;
   /**
-   * Custom bundler RPC URL used to track an ERC-4337 UserOperation. Stored with the transaction, so it is persisted to
-   * `localStorage` and passed to `onRemoteCreate` (a backend can track through the same bundler). Keep API keys out of
-   * this URL; pass them as `pimlicoApiKey`.
+   * Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction so
+   * tracking can resume after a reload, but never passed to `onRemoteCreate` because bundler URLs may carry API keys.
    */
   bundlerUrl?: string;
   /**
@@ -377,7 +376,7 @@ export interface SyncCallbacks<T extends Transaction> {
    * marks the transaction `'synced'` and removes the key; rejecting logs a warning and leaves the key for
    * `reconcileUnsyncedTransactions`, also across reloads. Reject (throw) on failure: a resolved promise counts as
    * synced. A transaction is never sent twice at the same time.
-   * @param tx - A copy of the pooled transaction without `pimlicoApiKey`.
+   * @param tx - A copy of the pooled transaction without client-local secrets or endpoints (`pimlicoApiKey`, `bundlerUrl`, and legacy `gelatoApiKey`/`rpcUrl`).
    */
   onRemoteCreate?: (tx: T) => Promise<void>;
 }
@@ -478,16 +477,24 @@ export type TxAdapter<T extends Transaction> = Pick<BaseAdapter, 'getExplorerUrl
   /**
    * Starts the background tracker of a transaction, and resolves once it has started, not when the transaction has finished:
    * `executeTxAction` and `initializeTransactionsPool` wait for this. Trackers update the transaction through `updateTxParams`,
-   * and should stop when `isTxTracked` turns false. A tracker that ends with no final status leaves the transaction marked as
-   * tracked, so a later `initializeTransactionsPool` does not restart it. The
+   * and should stop when `isTxTracked` turns false. A tracker that cannot start or exits early without a final status
+   * (for example, when the chain is not configured on this page) can return `false` or call `releaseTrackedTx(tx.txKey)`
+   * so remote sync, other tabs, or a later initialization can still resolve it. The
    * built-in trackers keep failed transactions in the pool; `removeTxFromPool` is available to custom trackers.
    * @param params - The transaction, the callbacks and the store members used by trackers.
    */
   checkAndInitializeTrackerInStore: (
-    params: { tx: T } & TrackerCallbacks<T> &
+    params: {
+      tx: T;
+      /**
+       * Releases `txKey` from the store's tracked set when a tracker exits early without reaching a terminal status,
+       * so remote sync, other tabs, or a later initialization are not blocked by a stale tracked flag.
+       */
+      releaseTrackedTx?: (txKey: string) => void;
+    } & TrackerCallbacks<T> &
       Pick<ITxTrackingStore<T>, 'updateTxParams' | 'removeTxFromPool' | 'transactionsPool'> &
       Partial<Pick<ITxTrackingStore<T>, 'isTxTracked'>>,
-  ) => Promise<void> | void;
+  ) => Promise<boolean | void> | boolean | void;
   /**
    * Optional: cancels a pending transaction by sending a replacement with the same nonce.
    * @param tx - The transaction to cancel.

@@ -3,8 +3,14 @@
  */
 
 import { OrbitAdapter } from '@tuwaio/orbit-core';
-import { createPulsarStore, EvmTransaction, TxAdapter } from '@tuwaio/pulsar-core';
-import { type Config } from '@wagmi/core';
+import {
+  createPulsarStore,
+  EvmTransaction,
+  TransactionStatus,
+  TransactionTracker,
+  TxAdapter,
+} from '@tuwaio/pulsar-core';
+import { type Config, createConfig, http } from '@wagmi/core';
 import { type Chain } from 'viem';
 import { mainnet, sepolia } from 'viem/chains';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -116,4 +122,69 @@ describe('pulsarEvmAdapter.retryTxAction', () => {
     startTracker.mock.lastCall?.[0].onSuccess?.(tx);
     expect(onSuccess).toHaveBeenCalledWith(tx);
   });
+});
+
+describe('pulsarEvmAdapter unconfigured-chain tracking release', () => {
+  test.each([
+    ['Ethereum', TransactionTracker.Ethereum, undefined],
+    ['Safe', TransactionTracker.Safe, undefined],
+    ['ERC4337 (resumed with hash)', TransactionTracker.ERC4337, `0x${'c'.repeat(64)}` as const],
+    ['EIP5792 (resumed with hash)', TransactionTracker.EIP5792, `0x${'d'.repeat(64)}` as const],
+  ])(
+    'releases trackedTxKeys when %s exits early on an unconfigured chain so remote sync can heal it',
+    async (_label, tracker, hash) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const wagmiConfig = createConfig({
+          chains: [mainnet],
+          transports: { [mainnet.id]: http() },
+        });
+        const saved = new Map<string, string>();
+        const store = createPulsarStore<EvmTransaction>({
+          name: `evm-unconfigured-${tracker}`,
+          adapter: pulsarEvmAdapter<EvmTransaction>(wagmiConfig, [mainnet]),
+          storage: createJSONStorage(() => ({
+            getItem: (key) => saved.get(key) ?? null,
+            setItem: (key, value) => void saved.set(key, value),
+            removeItem: (key) => void saved.delete(key),
+          })),
+        });
+        const txKey = `0x${'b'.repeat(64)}`;
+        const pendingTx: EvmTransaction = {
+          txKey,
+          ...(hash ? { hash } : {}),
+          chainId: 999_999,
+          from: '0x0000000000000000000000000000000000000001',
+          type: 'SWAP',
+          connectorType: 'evm:metamask',
+          tracker,
+          pending: true,
+          adapter: OrbitAdapter.EVM,
+          localTimestamp: Math.floor(Date.now() / 1000),
+        };
+
+        await store.getState().addTxToPool(pendingTx);
+        await store.getState().initializeTransactionsPool();
+
+        // Tracker did not start a watcher/poller for the unconfigured chain, so trackedTxKeys must be released.
+        expect(store.getState().isTxTracked(txKey)).toBe(false);
+
+        // Remote backend healing with Failed must not be blocked by a leaked trackedTxKeys entry.
+        await store.getState().injectExternalPendingTxs([
+          {
+            ...pendingTx,
+            pending: false,
+            status: TransactionStatus.Failed,
+            isError: true,
+            finishedTimestamp: Math.floor(Date.now() / 1000),
+          },
+        ]);
+
+        expect(store.getState().transactionsPool[txKey]?.status).toBe(TransactionStatus.Failed);
+        expect(store.getState().transactionsPool[txKey]?.pending).toBe(false);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
 });

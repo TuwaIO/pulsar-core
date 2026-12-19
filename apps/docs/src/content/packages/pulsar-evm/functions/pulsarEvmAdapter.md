@@ -2,7 +2,7 @@
 
 > **pulsarEvmAdapter**\<`T`\>(`config`, `appChains`, `options?`): [`TxAdapter`](/packages/pulsar-core/type-aliases/TxAdapter.md)\<`T`\>
 
-Defined in: [adapters/evmAdapter.ts:58](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/adapters/evmAdapter.ts#L58)
+Defined in: adapters/evmAdapter.ts:58
 
 Creates the EVM adapter for `createPulsarStore` from `@tuwaio/pulsar-core`. Pass it alone or in the adapter array.
 

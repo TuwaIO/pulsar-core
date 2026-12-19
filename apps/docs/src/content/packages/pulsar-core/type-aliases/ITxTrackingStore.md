@@ -2,7 +2,7 @@
 
 > **ITxTrackingStore**\<`T`\> = [`IInitializeTxTrackingStore`](/packages/pulsar-core/interfaces/IInitializeTxTrackingStore.md)\<`T`\> & `object`
 
-Defined in: [packages/pulsar-core/src/types.ts:652](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L652)
+Defined in: packages/pulsar-core/src/types.ts:659
 
 The state and actions of the store created by `createPulsarStore`.
 

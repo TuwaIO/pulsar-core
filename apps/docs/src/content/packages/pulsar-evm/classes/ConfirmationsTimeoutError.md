@@ -1,6 +1,6 @@
 # ConfirmationsTimeoutError
 
-Defined in: [trackers/evmTracker.ts:55](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/evmTracker.ts#L55)
+Defined in: trackers/evmTracker.ts:56
 
 The error of `onFailure` when a mined transaction did not reach its confirmations within `confirmationsTimeout`. The
 transaction is mined: `receipt` says how.
@@ -15,7 +15,7 @@ transaction is mined: `receipt` says how.
 
 > **new ConfirmationsTimeoutError**(`receipt`, `needed`): `ConfirmationsTimeoutError`
 
-Defined in: [trackers/evmTracker.ts:64](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/evmTracker.ts#L64)
+Defined in: trackers/evmTracker.ts:65
 
 #### Parameters
 
@@ -45,7 +45,7 @@ The confirmations it did not reach.
 
 > **name**: `string` = `'ConfirmationsTimeoutError'`
 
-Defined in: [trackers/evmTracker.ts:56](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/evmTracker.ts#L56)
+Defined in: trackers/evmTracker.ts:57
 
 #### Overrides
 
@@ -57,6 +57,6 @@ Defined in: [trackers/evmTracker.ts:56](https://github.com/TuwaIO/pulsar-core/bl
 
 > `readonly` **receipt**: `TransactionReceipt`
 
-Defined in: [trackers/evmTracker.ts:58](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/evmTracker.ts#L58)
+Defined in: trackers/evmTracker.ts:59
 
 The receipt of the transaction.

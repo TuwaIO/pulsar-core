@@ -2,7 +2,7 @@
 
 > **safeTrackerForStore**\<`T`\>(`params`): `void`
 
-Defined in: [trackers/safeTracker.ts:269](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L269)
+Defined in: trackers/safeTracker.ts:279
 
 Tracks a Safe multisig transaction of the Pulsar store with [createSafeFetcher](/packages/pulsar-evm/functions/createSafeFetcher.md) ([safePollingInterval](/packages/pulsar-evm/functions/safePollingInterval.md):
 the first look 5 s away; then by its age, every 5 s for the first hour, then every 30 s) and writes the results to the
