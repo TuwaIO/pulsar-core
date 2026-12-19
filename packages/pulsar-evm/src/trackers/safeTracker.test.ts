@@ -160,6 +160,21 @@ describe('safeTrackerForStore', () => {
     );
     expect(mockParams.onReplaced).toHaveBeenCalledWith(expect.objectContaining({ txKey: mockTx.txKey }), mockTx);
   });
+
+  test('should leave transaction pending without starting polling when Safe chain is unsupported', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    safeTrackerForStore({
+      ...mockParams,
+      tx: { ...mockTx, chainId: 84532 },
+    });
+
+    expect(initializePollingTracker).not.toHaveBeenCalled();
+    expect(mockParams.updateTxParams).not.toHaveBeenCalled();
+    expect(mockParams.onError).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });
 
 describe('safeFetcher', () => {
@@ -191,6 +206,58 @@ describe('safeFetcher', () => {
 
     expect(pollingCallbacks.onSuccess).toHaveBeenCalledWith(primaryResponse);
     expect(fetch).toHaveBeenCalledTimes(1); // Should not make the second API call
+  });
+
+  test('should keep polling when executed response reports success without transactionHash', async () => {
+    const primaryResponse = createMockSafeResponse({
+      isExecuted: true,
+      isSuccessful: true,
+      transactionHash: null,
+    });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => primaryResponse,
+    } as Response);
+
+    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+
+    expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
+    expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+    expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
+    expect(pollingCallbacks.onIntervalTick).toHaveBeenCalledWith(primaryResponse);
+  });
+
+  test('should keep polling when executed response has not indexed isSuccessful yet', async () => {
+    const primaryResponse = createMockSafeResponse({
+      isExecuted: true,
+      isSuccessful: null,
+      transactionHash: null,
+    });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => primaryResponse,
+    } as Response);
+
+    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+
+    expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
+    expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+    expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
+  });
+
+  test('should encode txKey via encodeURIComponent when requesting Safe Transaction Service', async () => {
+    const primaryResponse = createMockSafeResponse({ isExecuted: true, isSuccessful: true });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => primaryResponse,
+    } as Response);
+
+    const trickyKey = '../other?foo=bar';
+    await safeFetcher({ tx: { ...mockTx, txKey: trickyKey }, ...pollingCallbacks });
+
+    expect(fetch).toHaveBeenCalledWith(
+      `https://safe-transaction-mainnet.safe.global/api/v1/multisig-transactions/${encodeURIComponent(trickyKey)}/`,
+    );
   });
 
   test('should call onFailure if primary tx is executed but failed', async () => {

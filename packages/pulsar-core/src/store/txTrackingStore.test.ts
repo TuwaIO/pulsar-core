@@ -1741,6 +1741,44 @@ describe('what the audit found in the store', () => {
     expect(finished).toHaveBeenCalledTimes(1);
   });
 
+  it('drops stale isError and error from a remote Success record when healing a local Failed', async () => {
+    const store = await failedHere();
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xfail',
+        status: TransactionStatus.Success,
+        pending: false,
+        isError: true,
+        error: { message: 'stale error from previous attempt', raw: {} },
+      }),
+    ]);
+    expect(store.getState().transactionsPool['0xfail']).toMatchObject({
+      status: TransactionStatus.Success,
+      pending: false,
+      isError: false,
+    });
+    expect(store.getState().transactionsPool['0xfail'].error).toBeUndefined();
+  });
+
+  it('ignores a remote Replaced with replacedReason "unknown" while a local tracker is running', async () => {
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+    await store.getState().addTxToPool(createTransaction({ txKey: '0xtracked' }));
+    await store.getState().initializeTransactionsPool();
+
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xtracked',
+        pending: false,
+        status: TransactionStatus.Replaced,
+        replacedReason: 'unknown',
+      }),
+    ]);
+
+    expect(store.getState().transactionsPool['0xtracked'].pending).toBe(true);
+    expect(store.getState().transactionsPool['0xtracked'].status).toBeUndefined();
+  });
+
   it('keeps a local Failed against a server that proves nothing more', async () => {
     const store = await failedHere();
     await store

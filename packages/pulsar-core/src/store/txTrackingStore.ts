@@ -402,24 +402,26 @@ export function createPulsarStore<T extends Transaction>({
                     ? localTx.pending
                     : localTx?.status !== remoteTx.status && !keepsItsResult(localTx?.status, remoteTx.status);
                 if (localTx && correctable && isFinishedStatus(remoteTx.status)) {
-                  // A server's Failed can be its own time limit, and its Replaced may not say why, when a speed-up is what
-                  // decides whether a new record follows. While this page's tracker runs, the chain answers
+                  // A server's Failed can be its own time limit, and its Replaced with no/unknown reason does not prove
+                  // what spent the nonce (when a speed-up decides whether a new record follows). While this page's tracker runs, the chain answers.
                   const remoteReason = (remoteTx as unknown as EvmTransaction).replacedReason;
                   const provesNothing =
                     remoteTx.status === TransactionStatus.Failed ||
-                    (remoteTx.status === TransactionStatus.Replaced && !remoteReason);
+                    (remoteTx.status === TransactionStatus.Replaced && (!remoteReason || remoteReason === 'unknown'));
                   if (provesNothing && (trackedTxKeys.has(remoteTx.txKey) || isFinishedStatus(localTx.status))) return;
                   finishedTxKeys.push(remoteTx.txKey);
-                  if (remoteTx.status === TransactionStatus.Success) {
-                    localTx.isError = false;
-                    delete localTx.error;
-                  }
                   localTx.status = remoteTx.status;
                   localTx.pending = false;
                   if (remoteTx.txKey) localTx.txKey = remoteTx.txKey;
                   if (remoteTx.finishedTimestamp) localTx.finishedTimestamp = remoteTx.finishedTimestamp;
-                  if (remoteTx.isError !== undefined) localTx.isError = remoteTx.isError;
-                  if (remoteTx.error) localTx.error = remoteTx.error;
+                  if (remoteTx.status === TransactionStatus.Success) {
+                    // Never copy stale error fields from a remote row onto a confirmed Success record.
+                    localTx.isError = false;
+                    delete localTx.error;
+                  } else {
+                    if (remoteTx.isError !== undefined) localTx.isError = remoteTx.isError;
+                    if (remoteTx.error) localTx.error = remoteTx.error;
+                  }
                   const remote = remoteTx as unknown as EvmTransaction;
                   const local = localTx as unknown as EvmTransaction;
                   if (remote.hash) local.hash = remote.hash;

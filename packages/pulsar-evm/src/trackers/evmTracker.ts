@@ -448,6 +448,10 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
     let reading: Promise<boolean> | undefined;
     const pollingIntervalMs = pacing?.().pollingIntervalMs;
 
+    const controller = new AbortController();
+    const externalSignal = waitForTransactionReceiptParams?.signal;
+    const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal;
+
     const waited = waitForTransactionReceipt(client, {
       hash,
       onReplaced: (found) => {
@@ -462,11 +466,13 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
       // was slower, and dearer, as each new wait reads the receipt again
       checkReplacement: false,
       ...waitForTransactionReceiptParams,
+      signal,
     }).then(
       (found) => {
         receipt = found;
       },
       (error: unknown) => {
+        if (controller.signal.aborted) return;
         // Whatever it was (a timeout, an RPC error, a receipt behind its block), nothing is known about the transaction
         lastError = error;
         timedOut = error instanceof Error && error.name === 'WaitForTransactionReceiptTimeoutError';
@@ -495,8 +501,15 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
 
     const endedBySlot = await Promise.race([waited.then(() => false), watchedSlot]);
     attemptOver = true;
-    if (endedBySlot || (reading && (await reading))) return;
-    if (isAbandoned?.()) return;
+    if (endedBySlot || (reading && (await reading))) {
+      // Cancel viem's background receipt watcher so it stops polling RPC immediately instead of running until SINGLE_ATTEMPT_TIMEOUT.
+      controller.abort();
+      return;
+    }
+    if (isAbandoned?.()) {
+      controller.abort();
+      return;
+    }
     await waited;
 
     // viem's callback only records it: a throwing application callback inside viem would look like an RPC error

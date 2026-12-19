@@ -62,9 +62,12 @@ export function mergeTabPools<T extends Transaction>(
       changed = true;
     } else if (isFinishedStatus(theirs.status) && !keepsItsResult(ours.status, theirs.status)) {
       if (ours.status === theirs.status) continue;
+      const replacedReason = (theirs as { replacedReason?: unknown }).replacedReason;
+      // Treat both missing and 'unknown' replacement reasons as unproved so another tab whose RPC could not locate
+      // the spender cannot stop a healthy tracker in this tab.
       const provesNothing =
         theirs.status === TransactionStatus.Failed ||
-        (theirs.status === TransactionStatus.Replaced && !(theirs as { replacedReason?: unknown }).replacedReason);
+        (theirs.status === TransactionStatus.Replaced && (!replacedReason || replacedReason === 'unknown'));
       if (provesNothing && isTracked?.(key)) continue;
       pool[key] =
         ours.isTrackedModalOpen === theirs.isTrackedModalOpen

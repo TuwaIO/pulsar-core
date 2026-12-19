@@ -91,13 +91,22 @@ describe('mergeTabPools', () => {
   });
 
   // Another tab's tracker may only have lost sight of it, and a healthy tracker here stopped on its word
-  it("keeps tracking here against another tab's Failed or Replaced with no reason", () => {
+  it("keeps tracking here against another tab's Failed or unproved Replaced", () => {
     const ours = { '0xa': { txKey: '0xa', pending: true } } as never;
     const failed = { '0xa': { txKey: '0xa', pending: false, status: TransactionStatus.Failed } } as never;
     const noReason = { '0xa': { txKey: '0xa', pending: false, status: TransactionStatus.Replaced } } as never;
+    const unknownReason = {
+      '0xa': { txKey: '0xa', pending: false, status: TransactionStatus.Replaced, replacedReason: 'unknown' },
+    } as never;
+    const repriced = {
+      '0xa': { txKey: '0xa', pending: false, status: TransactionStatus.Replaced, replacedReason: 'repriced' },
+    } as never;
     expect(mergeTabPools(ours, failed, () => true).finished).toEqual([]);
     expect(mergeTabPools(ours, noReason, () => true).finished).toEqual([]);
+    expect(mergeTabPools(ours, unknownReason, () => true).finished).toEqual([]);
+    expect(mergeTabPools(ours, repriced, () => true).finished).toEqual(['0xa']);
     expect(mergeTabPools(ours, failed, () => false).finished).toEqual(['0xa']);
+    expect(mergeTabPools(ours, unknownReason, () => false).finished).toEqual(['0xa']);
     const proved = { '0xa': { txKey: '0xa', pending: false, status: TransactionStatus.Success } } as never;
     expect(mergeTabPools(ours, proved, () => true).finished).toEqual(['0xa']);
   });

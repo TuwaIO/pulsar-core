@@ -730,6 +730,16 @@ describe('evmTracker on the real viem', () => {
       expect(tracker.onReplaced).toHaveBeenCalledOnce();
     });
 
+    test('stops background receipt polling immediately when watchedSlot detects a replacement', async () => {
+      const tracker = track({ knownUntil: 10, replacementMinedAt: 12 });
+      await pass(20);
+      expect(tracker.onReplaced).toHaveBeenCalledOnce();
+
+      const callsAfterReplaced = tracker.node.calls.length;
+      await pass(60);
+      expect(tracker.node.calls.length).toBe(callsAfterReplaced);
+    });
+
     test('a block with nothing new costs no count', async () => {
       const tracker = track({});
       await pass(120);
