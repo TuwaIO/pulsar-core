@@ -2,7 +2,7 @@
 
 > **InitialTransaction** = [`InitialTransactionParams`](/packages/pulsar-core/type-aliases/InitialTransactionParams.md) & `object`
 
-Defined in: packages/pulsar-core/src/types.ts:303
+Defined in: [packages/pulsar-core/src/types.ts:303](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L303)
 
 The state of a transaction while `executeTxAction` runs, before it is added to the pool. UI layers use it for
 immediate feedback (signature prompts, preflight errors).

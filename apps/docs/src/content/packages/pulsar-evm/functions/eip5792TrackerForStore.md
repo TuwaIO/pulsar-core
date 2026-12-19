@@ -2,7 +2,7 @@
 
 > **eip5792TrackerForStore**\<`T`\>(`params`): `Promise`\<`void`\>
 
-Defined in: trackers/eip5792Tracker.ts:196
+Defined in: [trackers/eip5792Tracker.ts:196](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L196)
 
 Tracks an EIP-5792 call batch of the Pulsar store in two stages and writes the results to the store:
 

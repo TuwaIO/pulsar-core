@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@tuwaio/docs-ui": "^0.12.3",
-    "@tuwaio/orbit-core": "^0.6.2",
+    "@tuwaio/orbit-core": "1.0.0-feat-payments-alpha.2.ec683c3",
     "@tuwaio/pulsar-core": "workspace:^",
     "framer-motion": "^14.14.0",
     "next": "16.4.6",

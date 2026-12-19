@@ -2,7 +2,7 @@
 
 > **useTxFinished**\<`T`\>(`params`): `void`
 
-Defined in: useTxFinished.tsx:63
+Defined in: [useTxFinished.tsx:63](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-react/src/hooks/useTxFinished.tsx#L63)
 
 Subscribes to the "transaction finished" event of a Pulsar store while the component is mounted (see
 `TxFinishedListener` of `@tuwaio/pulsar-core`). Use it for reactions that need the component's state and must also

@@ -2,7 +2,7 @@
 
 > **cancelTxAction**\<`T`\>(`params`): `Promise`\<`` `0x${string}` ``\>
 
-Defined in: utils/cancelTxAction.ts:40
+Defined in: [utils/cancelTxAction.ts:40](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/utils/cancelTxAction.ts#L40)
 
 Cancels a pending EVM transaction: asks the connected wallet to send a zero-value transaction to its own address with
 the same nonce and both EIP-1559 fees 15% above the fees last sent for this nonce, and at least at the market estimate,

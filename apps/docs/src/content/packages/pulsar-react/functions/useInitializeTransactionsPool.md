@@ -2,7 +2,7 @@
 
 > **useInitializeTransactionsPool**(`params`): `void`
 
-Defined in: useInitializeTransactionsPool.tsx:56
+Defined in: [useInitializeTransactionsPool.tsx:56](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-react/src/hooks/useInitializeTransactionsPool.tsx#L56)
 
 Calls `initializeTransactionsPool` in an effect after the component mounts, so the trackers of transactions that
 were pending before a page reload start again. It runs on the client only, after the store has restored its state

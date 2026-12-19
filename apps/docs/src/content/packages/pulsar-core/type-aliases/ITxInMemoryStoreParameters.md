@@ -2,7 +2,7 @@
 
 > **ITxInMemoryStoreParameters**\<`T`\> = `object`
 
-Defined in: packages/pulsar-core/src/types.ts:798
+Defined in: [packages/pulsar-core/src/types.ts:798](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L798)
 
 The configuration of `createTxInMemoryStore`.
 
@@ -23,7 +23,7 @@ The application transaction type.
     walletAddress,
   }`) => `Promise`\<\{ `docs`: `T`[]; `hasNextPage`: `boolean`; `hasPrevPage`: `boolean`; `page`: `number`; `totalDocs`: `number`; `totalPages`: `number`; \} \| `null`\>
 
-Defined in: packages/pulsar-core/src/types.ts:820
+Defined in: [packages/pulsar-core/src/types.ts:820](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L820)
 
 Loads one page of the remote history of a wallet. Return `null` when there is no history to show (for example,
 the user is not signed in); throw on errors to set `isError`.
@@ -61,7 +61,7 @@ The wallet whose history is requested.
 
 > `optional` **isTxRemoved?**: (`txKey`) => `boolean`
 
-Defined in: packages/pulsar-core/src/types.ts:807
+Defined in: [packages/pulsar-core/src/types.ts:807](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L807)
 
 Usually `isTxRemoved` of the persistent store: the pending row of such a transaction is left out of the history, as nothing
 tracks it any more, also after a page load. Once a page brings it finished, it shows.
@@ -86,7 +86,7 @@ Whether it was removed.
 
 > **localTransactionsPool**: [`TransactionPool`](/packages/pulsar-core/type-aliases/TransactionPool.md)\<`T`\>
 
-Defined in: packages/pulsar-core/src/types.ts:800
+Defined in: [packages/pulsar-core/src/types.ts:800](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L800)
 
 The initial pool, usually `transactionsPool` of the persistent store.
 
@@ -96,7 +96,7 @@ The initial pool, usually `transactionsPool` of the persistent store.
 
 > `optional` **onHistoryFetched?**: (`remoteTxs`) => `void`
 
-Defined in: packages/pulsar-core/src/types.ts:815
+Defined in: [packages/pulsar-core/src/types.ts:815](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L815)
 
 Called in a microtask with the valid transactions of every loaded page, usually to pass them to the store's
 `injectExternalPendingTxs`.
@@ -119,7 +119,7 @@ The transactions of the loaded page.
 
 > `optional` **reconcileUnsyncedTransactions?**: () => `Promise`\<`void`\>
 
-Defined in: packages/pulsar-core/src/types.ts:809
+Defined in: [packages/pulsar-core/src/types.ts:809](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L809)
 
 Called by `fetchInitial` before the first page is loaded, usually the store's `reconcileUnsyncedTransactions`.
 

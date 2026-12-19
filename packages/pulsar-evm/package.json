@@ -93,8 +93,8 @@
     }
   },
   "devDependencies": {
-    "@tuwaio/orbit-core": "^0.6.2",
-    "@tuwaio/orbit-evm": "^0.4.3",
+    "@tuwaio/orbit-core": "1.0.0-feat-payments-alpha.2.ec683c3",
+    "@tuwaio/orbit-evm": "1.0.0-feat-payments-alpha.2.ec683c3",
     "@tuwaio/pulsar-core": "workspace:^",
     "@wagmi/core": "^3.6.9",
     "dayjs": "^1.11.23",

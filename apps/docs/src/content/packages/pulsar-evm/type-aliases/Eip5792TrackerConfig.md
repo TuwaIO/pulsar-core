@@ -2,7 +2,7 @@
 
 > **Eip5792TrackerConfig**\<`T`\> = `object`
 
-Defined in: trackers/eip5792Tracker.ts:103
+Defined in: [trackers/eip5792Tracker.ts:103](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L103)
 
 The configuration of [eip5792Tracker](/packages/pulsar-evm/functions/eip5792Tracker.md).
 
@@ -20,7 +20,7 @@ The tracked transaction type.
 
 > **config**: `Config`
 
-Defined in: trackers/eip5792Tracker.ts:107
+Defined in: [trackers/eip5792Tracker.ts:107](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L107)
 
 The wagmi config with the wallet that sent the batch.
 
@@ -30,7 +30,7 @@ The wagmi config with the wallet that sent the batch.
 
 > `optional` **maxRetries?**: `number`
 
-Defined in: trackers/eip5792Tracker.ts:126
+Defined in: [trackers/eip5792Tracker.ts:126](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L126)
 
 The number of consecutive failed attempts after which polling stops. Defaults to 60.
 
@@ -40,7 +40,7 @@ The number of consecutive failed attempts after which polling stops. Defaults to
 
 > **onFailure**: (`result?`) => `void`
 
-Defined in: trackers/eip5792Tracker.ts:117
+Defined in: [trackers/eip5792Tracker.ts:117](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L117)
 
 Called when the batch failed, and without arguments after `maxRetries` consecutive failed attempts.
 
@@ -62,7 +62,7 @@ The result with the failure `reason`, if any.
 
 > `optional` **onIntervalTick?**: (`result`) => `void`
 
-Defined in: trackers/eip5792Tracker.ts:122
+Defined in: [trackers/eip5792Tracker.ts:122](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L122)
 
 Called on every tick while the batch is pending.
 
@@ -84,7 +84,7 @@ The pending result.
 
 > **onSuccess**: (`result`) => `void`
 
-Defined in: trackers/eip5792Tracker.ts:112
+Defined in: [trackers/eip5792Tracker.ts:112](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L112)
 
 Called when the batch was executed.
 
@@ -106,7 +106,7 @@ The result; `hash` is the transaction that executed it.
 
 > `optional` **pollingInterval?**: `number`
 
-Defined in: trackers/eip5792Tracker.ts:124
+Defined in: [trackers/eip5792Tracker.ts:124](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L124)
 
 The delay before each attempt, in milliseconds. Defaults to 2000.
 
@@ -116,6 +116,6 @@ The delay before each attempt, in milliseconds. Defaults to 2000.
 
 > **tx**: `T`
 
-Defined in: trackers/eip5792Tracker.ts:105
+Defined in: [trackers/eip5792Tracker.ts:105](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L105)
 
 The batch to track; `txKey` is the batch ID. Polling starts only if `pending` is `true`.

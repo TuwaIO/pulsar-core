@@ -2,7 +2,7 @@
 
 > **selectAllTransactionsByActiveWallet**\<`T`\>(`transactionsPool`, `from`): `T`[]
 
-Defined in: packages/pulsar-core/src/store/transactionsSelectors.ts:55
+Defined in: [packages/pulsar-core/src/store/transactionsSelectors.ts:55](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/store/transactionsSelectors.ts#L55)
 
 Returns the transactions sent by a wallet, oldest first. An EVM address matches in any case, a Solana address exactly.
 

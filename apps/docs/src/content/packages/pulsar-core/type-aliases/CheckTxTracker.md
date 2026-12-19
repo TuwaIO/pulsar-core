@@ -2,7 +2,7 @@
 
 > **CheckTxTracker** = `object`
 
-Defined in: packages/pulsar-core/src/types.ts:431
+Defined in: [packages/pulsar-core/src/types.ts:431](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L431)
 
 The input of `TxAdapter.checkTransactionsTracker`: the key returned by the action and the context needed to pick a
 tracker.
@@ -13,7 +13,7 @@ tracker.
 
 > **actionTxKey**: [`ActionTxKey`](/packages/pulsar-core/type-aliases/ActionTxKey.md)
 
-Defined in: packages/pulsar-core/src/types.ts:433
+Defined in: [packages/pulsar-core/src/types.ts:433](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L433)
 
 The key returned by `actionFunction`.
 
@@ -23,7 +23,7 @@ The key returned by `actionFunction`.
 
 > `optional` **bundlerUrl?**: `string`
 
-Defined in: packages/pulsar-core/src/types.ts:439
+Defined in: [packages/pulsar-core/src/types.ts:439](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L439)
 
 Custom bundler RPC URL for ERC-4337 UserOperation tracking.
 
@@ -33,7 +33,7 @@ Custom bundler RPC URL for ERC-4337 UserOperation tracking.
 
 > **connectorType**: `string`
 
-Defined in: packages/pulsar-core/src/types.ts:435
+Defined in: [packages/pulsar-core/src/types.ts:435](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L435)
 
 The connector that signed the transaction, for example `evm:safe` for a Safe wallet.
 
@@ -43,7 +43,7 @@ The connector that signed the transaction, for example `evm:safe` for a Safe wal
 
 > `optional` **pimlicoApiKey?**: `string`
 
-Defined in: packages/pulsar-core/src/types.ts:441
+Defined in: [packages/pulsar-core/src/types.ts:441](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L441)
 
 Pimlico API key for ERC-4337 UserOperation tracking.
 
@@ -53,6 +53,6 @@ Pimlico API key for ERC-4337 UserOperation tracking.
 
 > `optional` **tracker?**: [`TransactionTracker`](/packages/pulsar-core/enumerations/TransactionTracker.md)
 
-Defined in: packages/pulsar-core/src/types.ts:437
+Defined in: [packages/pulsar-core/src/types.ts:437](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L437)
 
 The tracker requested in `executeTxAction` params, if any.

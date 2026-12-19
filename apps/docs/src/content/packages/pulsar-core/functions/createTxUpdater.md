@@ -2,7 +2,7 @@
 
 > **createTxUpdater**\<`T`\>(`params`): (`fields`) => `T` \| `undefined`
 
-Defined in: packages/pulsar-core/src/utils/createTxUpdater.ts:32
+Defined in: [packages/pulsar-core/src/utils/createTxUpdater.ts:32](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/createTxUpdater.ts#L32)
 
 Creates an updater for a store-connected tracker: it writes fields to the store with `updateTxParams` and returns the
 tracked transaction with every update applied so far.

@@ -1,6 +1,6 @@
 # SolanaChainMismatchError
 
-Defined in: errors.ts:9
+Defined in: [errors.ts:9](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/errors.ts#L9)
 
 Thrown by [checkSolanaChain](/packages/pulsar-solana/functions/checkSolanaChain.md) (and so by `executeTxAction` through the Solana adapter) when the wallet is
 connected to another cluster than the transaction requires. Catch it to ask the user to switch networks.
@@ -15,7 +15,7 @@ connected to another cluster than the transaction requires. Catch it to ask the 
 
 > **new SolanaChainMismatchError**(`requiredChain`, `currentChain`): `SolanaChainMismatchError`
 
-Defined in: errors.ts:21
+Defined in: [errors.ts:21](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/errors.ts#L21)
 
 #### Parameters
 
@@ -45,7 +45,7 @@ The cluster the wallet is connected to.
 
 > **currentChain**: `string`
 
-Defined in: errors.ts:15
+Defined in: [errors.ts:15](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/errors.ts#L15)
 
 The cluster the wallet is connected to.
 
@@ -55,7 +55,7 @@ The cluster the wallet is connected to.
 
 > **name**: `string` = `'SolanaChainMismatchError'`
 
-Defined in: errors.ts:11
+Defined in: [errors.ts:11](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/errors.ts#L11)
 
 Always `'SolanaChainMismatchError'`.
 
@@ -69,6 +69,6 @@ Always `'SolanaChainMismatchError'`.
 
 > **requiredChain**: `string`
 
-Defined in: errors.ts:13
+Defined in: [errors.ts:13](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/errors.ts#L13)
 
 The cluster the transaction requires, for example `devnet`.

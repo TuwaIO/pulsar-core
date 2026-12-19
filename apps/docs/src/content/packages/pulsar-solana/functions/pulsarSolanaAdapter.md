@@ -2,7 +2,7 @@
 
 > **pulsarSolanaAdapter**\<`T`\>(`config`): [`TxAdapter`](/packages/pulsar-core/type-aliases/TxAdapter.md)\<`T`\>
 
-Defined in: adapters/solanaAdapter.ts:68
+Defined in: [adapters/solanaAdapter.ts:68](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/adapters/solanaAdapter.ts#L68)
 
 Creates the Solana adapter for `createPulsarStore` from `@tuwaio/pulsar-core`. Pass it alone or in the adapter array.
 

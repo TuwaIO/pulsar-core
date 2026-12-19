@@ -2,7 +2,7 @@
 
 > **Erc4337TrackerConfig**\<`T`\> = `object`
 
-Defined in: trackers/erc4337Tracker.ts:167
+Defined in: [trackers/erc4337Tracker.ts:167](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L167)
 
 The configuration of [erc4337Tracker](/packages/pulsar-evm/functions/erc4337Tracker.md).
 
@@ -20,7 +20,7 @@ The tracked transaction type.
 
 > `optional` **maxRetries?**: `number`
 
-Defined in: trackers/erc4337Tracker.ts:194
+Defined in: [trackers/erc4337Tracker.ts:194](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L194)
 
 The number of consecutive failed attempts after which polling stops. Defaults to 60.
 
@@ -30,7 +30,7 @@ The number of consecutive failed attempts after which polling stops. Defaults to
 
 > **onFailure**: (`result?`) => `void`
 
-Defined in: trackers/erc4337Tracker.ts:180
+Defined in: [trackers/erc4337Tracker.ts:180](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L180)
 
 Called when the UserOperation reverted or the chain ID is invalid, and without arguments after `maxRetries`
 consecutive failed attempts.
@@ -53,7 +53,7 @@ The result with the failure `reason`, if any.
 
 > `optional` **onIntervalTick?**: (`result`) => `void`
 
-Defined in: trackers/erc4337Tracker.ts:185
+Defined in: [trackers/erc4337Tracker.ts:185](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L185)
 
 Called on every tick while the UserOperation is not bundled.
 
@@ -75,7 +75,7 @@ The pending result.
 
 > **onSuccess**: (`result`) => `void`
 
-Defined in: trackers/erc4337Tracker.ts:174
+Defined in: [trackers/erc4337Tracker.ts:174](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L174)
 
 Called when the UserOperation succeeded.
 
@@ -97,7 +97,7 @@ The result; `hash` is the bundle transaction hash.
 
 > `optional` **pollingInterval?**: `number`
 
-Defined in: trackers/erc4337Tracker.ts:192
+Defined in: [trackers/erc4337Tracker.ts:192](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L192)
 
 The delay before each attempt, in milliseconds. Defaults to 2000.
 
@@ -107,7 +107,7 @@ The delay before each attempt, in milliseconds. Defaults to 2000.
 
 > `optional` **removeTxFromPool?**: (`txKey`) => `void`
 
-Defined in: trackers/erc4337Tracker.ts:190
+Defined in: [trackers/erc4337Tracker.ts:190](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L190)
 
 Called when polling stops after `maxRetries` consecutive failed attempts.
 
@@ -129,6 +129,6 @@ The `userOpHash`.
 
 > **tx**: `T`
 
-Defined in: trackers/erc4337Tracker.ts:169
+Defined in: [trackers/erc4337Tracker.ts:169](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/erc4337Tracker.ts#L169)
 
 The UserOperation to track (see [Erc4337FetcherTx](/packages/pulsar-evm/type-aliases/Erc4337FetcherTx.md)); polling starts only if `pending` is `true`.
