@@ -71,7 +71,7 @@
     "dayjs": "1.x.x"
   },
   "devDependencies": {
-    "@solana/kit": "^8.6.0",
+    "@solana/kit": "^8.7.0",
     "@tuwaio/orbit-core": "1.0.0-feat-payments-alpha.2.ec683c3",
     "@tuwaio/orbit-solana": "1.0.0-feat-payments-alpha.2.ec683c3",
     "@tuwaio/pulsar-core": "workspace:^",
@@ -79,11 +79,11 @@
     "@wallet-standard/ui-core": "^1.0.1",
     "@wallet-standard/ui-registry": "^1.1.1",
     "dayjs": "^1.11.23",
-    "immer": "^11.2.10",
-    "jsdom": "^31.0.1",
+    "immer": "^11.2.15",
+    "jsdom": "^31.3.0",
     "tsup": "^9.0.0",
     "typescript": "6.0.3",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "zustand": "^5.1.0"
   }
 }
