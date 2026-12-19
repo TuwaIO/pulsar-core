@@ -3,7 +3,7 @@
  * `bundlerUrl` or Pimlico) and, once the UserOperation is bundled, tracks the bundle transaction on-chain.
  */
 
-import { normalizeError } from '@tuwaio/orbit-core';
+import { normalizeError, toEvmChainId } from '@tuwaio/orbit-core';
 import { createBundlerRpcClient } from '@tuwaio/orbit-evm';
 import {
   createAbandonCheck,
@@ -74,9 +74,11 @@ export async function erc4337Fetcher<T extends Erc4337FetcherTx>({
   onIntervalTick,
 }: PollingFetcherParams<Erc4337FetchResult, T>): Promise<void> {
   const rawChainId = tx.chainId;
-  const chainId = typeof rawChainId === 'number' ? rawChainId : parseInt(String(rawChainId), 10);
+  // Use toEvmChainId so CAIP-2 string chain IDs (e.g. "eip155:1") parse cleanly and malformed strings
+  // with a numeric prefix (e.g. "10abc") are rejected instead of truncated by parseInt.
+  const chainId = toEvmChainId(rawChainId);
 
-  if (!chainId || Number.isNaN(chainId)) {
+  if (chainId === undefined) {
     stopPolling({ withoutRemoving: true });
     onFailure({
       receipt: null,

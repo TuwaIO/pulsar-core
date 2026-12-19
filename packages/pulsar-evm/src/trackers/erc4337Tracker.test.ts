@@ -3,6 +3,7 @@
  */
 
 import { OrbitAdapter } from '@tuwaio/orbit-core';
+import { createBundlerRpcClient } from '@tuwaio/orbit-evm';
 import {
   EvmTransaction,
   initializePollingTracker,
@@ -209,6 +210,58 @@ describe('erc4337Tracker', () => {
         receipt: mockReceipt,
         status: 'pending',
       });
+    });
+
+    test('should parse CAIP-2 string chainId via toEvmChainId', async () => {
+      mockGetUserOperationReceipt.mockResolvedValueOnce(null);
+
+      const stopPolling = vi.fn();
+      const onSuccess = vi.fn();
+      const onFailure = vi.fn();
+      const onIntervalTick = vi.fn();
+
+      await erc4337Fetcher({
+        tx: { ...mockTx, chainId: 'eip155:1' },
+        stopPolling,
+        onSuccess,
+        onFailure,
+        onIntervalTick,
+      });
+
+      expect(createBundlerRpcClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chainId: 1,
+        }),
+      );
+      expect(onFailure).not.toHaveBeenCalled();
+      expect(onIntervalTick).toHaveBeenCalledWith({
+        receipt: null,
+        status: 'pending',
+      });
+    });
+
+    test('should reject malformed or non-EVM string chainIds instead of loosely parsing a numeric prefix', async () => {
+      for (const badChainId of ['10abc', 'solana:mainnet', 'eip155:0', '']) {
+        vi.mocked(createBundlerRpcClient).mockClear();
+        const stopPolling = vi.fn();
+        const onSuccess = vi.fn();
+        const onFailure = vi.fn();
+
+        await erc4337Fetcher({
+          tx: { ...mockTx, chainId: badChainId },
+          stopPolling,
+          onSuccess,
+          onFailure,
+        });
+
+        expect(createBundlerRpcClient, badChainId).not.toHaveBeenCalled();
+        expect(stopPolling, badChainId).toHaveBeenCalledWith({ withoutRemoving: true });
+        expect(onFailure, badChainId).toHaveBeenCalledWith({
+          receipt: null,
+          status: 'failed',
+          reason: `Invalid chainId: ${badChainId}`,
+        });
+      }
     });
   });
 
