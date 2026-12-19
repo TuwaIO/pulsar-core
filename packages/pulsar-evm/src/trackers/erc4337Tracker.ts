@@ -237,6 +237,8 @@ export type Erc4337TrackerForStoreParams<T extends Transaction> = Pick<
     tx: T;
     /** The wagmi config, used for the on-chain stage. Without it, the transaction succeeds as soon as it is bundled. */
     config?: Config;
+    /** Releases `txKey` from the store's tracked set if stage 2 exits early without starting an on-chain watcher. */
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
 
 /**
@@ -263,6 +265,7 @@ export async function erc4337TrackerForStore<T extends Transaction>({
   updateTxParams,
   transactionsPool,
   isTxTracked,
+  releaseTrackedTx,
   onSuccess,
   onError,
   onReplaced,
@@ -270,7 +273,17 @@ export async function erc4337TrackerForStore<T extends Transaction>({
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
 
   const runOnChainStage = (txHash: Hex) =>
-    trackOnChainStage({ tx, hash: txHash, config, updateTx, isTxTracked, onSuccess, onError, onReplaced });
+    trackOnChainStage({
+      tx,
+      hash: txHash,
+      config,
+      updateTx,
+      isTxTracked,
+      releaseTrackedTx,
+      onSuccess,
+      onError,
+      onReplaced,
+    });
 
   const evmTx = tx as unknown as EvmTransaction;
 
@@ -278,6 +291,7 @@ export async function erc4337TrackerForStore<T extends Transaction>({
   if (evmTx.hash) {
     // Not awaited: whoever starts a tracker must not wait for a transaction that may stay pending for long
     void runOnChainStage(evmTx.hash).catch((error: unknown) => {
+      releaseTrackedTx?.(tx.txKey);
       console.error(`[Pulsar] A tracker stopped with an error: ${error instanceof Error ? error.name : 'Unknown'}.`);
     });
     return;

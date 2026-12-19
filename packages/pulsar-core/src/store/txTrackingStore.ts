@@ -110,11 +110,17 @@ export function createPulsarStore<T extends Transaction>({
   // the first one's timer stops it. A key leaves with the final status or the removal of its transaction, as trackers of
   // a polling kind resolve as soon as they start, and the same key can come back (a Safe proposes the same hash again).
   const trackedTxKeys = new Set<string>();
-  const startTracker = async (txKey: string, start: () => Promise<void> | void) => {
+  // Trackers that exit early without starting a watcher or poller (e.g. unconfigured chain) call this so the key
+  // does not stay trapped in trackedTxKeys and block remote/tab healing or a later initializeTransactionsPool().
+  const releaseTrackedTx = (txKey: string) => {
+    trackedTxKeys.delete(txKey);
+  };
+  const startTracker = async (txKey: string, start: () => Promise<boolean | void> | boolean | void) => {
     if (trackedTxKeys.has(txKey)) return;
     trackedTxKeys.add(txKey);
     try {
-      await start();
+      const started = await start();
+      if (started === false) trackedTxKeys.delete(txKey);
     } catch (error) {
       trackedTxKeys.delete(txKey);
       throw error;
@@ -152,16 +158,20 @@ export function createPulsarStore<T extends Transaction>({
     onReplaced: (newTx, oldTx) => runCallback(txKey, 'onReplaced', newTx, oldTx),
   });
 
-  const startRestored = (tx: T) =>
-    startTracker(tx.txKey, () =>
-      selectAdapterByKey({ adapterKey: tx.adapter, adapter })?.checkAndInitializeTrackerInStore({
+  const startRestored = (tx: T) => {
+    const foundAdapter = selectAdapterByKey({ adapterKey: tx.adapter, adapter });
+    if (!foundAdapter) return Promise.resolve();
+    return startTracker(tx.txKey, () =>
+      foundAdapter.checkAndInitializeTrackerInStore({
         tx,
+        releaseTrackedTx,
         ...callbacksOf(tx.txKey),
         ...store.getState(),
       }),
     ).catch((error: unknown) => {
       console.error(`[Pulsar] Could not track ${tx.txKey}:`, error);
     });
+  };
 
   /**
    * A speed-up is the same operation under a new hash: the old record ends as `Replaced`, and a new record goes on to the
@@ -350,10 +360,12 @@ export function createPulsarStore<T extends Transaction>({
                 adapterKey: tx.adapter,
                 adapter,
               });
+              if (!foundAdapter) return Promise.resolve();
               // Delegate tracker initialization to the appropriate adapter
               return startTracker(tx.txKey, () =>
-                foundAdapter?.checkAndInitializeTrackerInStore({
+                foundAdapter.checkAndInitializeTrackerInStore({
                   tx,
+                  releaseTrackedTx,
                   ...callbacksOf(tx.txKey),
                   ...get(),
                 }),
@@ -419,8 +431,11 @@ export function createPulsarStore<T extends Transaction>({
                     localTx.isError = false;
                     delete localTx.error;
                   } else {
-                    if (remoteTx.isError !== undefined) localTx.isError = remoteTx.isError;
+                    // Clear stale error flags and error payloads from a healed local Failed record
+                    // unless the remote terminal record itself reports an error.
+                    localTx.isError = Boolean(remoteTx.isError);
                     if (remoteTx.error) localTx.error = remoteTx.error;
+                    else delete localTx.error;
                   }
                   const remote = remoteTx as unknown as EvmTransaction;
                   const local = localTx as unknown as EvmTransaction;
@@ -442,10 +457,12 @@ export function createPulsarStore<T extends Transaction>({
             await Promise.all(
               txsToTrack.map((tx) => {
                 const foundAdapter = selectAdapterByKey({ adapterKey: tx.adapter, adapter });
+                if (!foundAdapter) return Promise.resolve();
 
                 return startTracker(tx.txKey, () =>
-                  foundAdapter?.checkAndInitializeTrackerInStore({
+                  foundAdapter.checkAndInitializeTrackerInStore({
                     tx,
+                    releaseTrackedTx,
                     ...callbacksOf(tx.txKey),
                     // Pass the fresh state after the synchronous set above
                     ...get(),
@@ -597,6 +614,7 @@ export function createPulsarStore<T extends Transaction>({
             await startTracker(finalTxKey, () =>
               foundAdapter.checkAndInitializeTrackerInStore({
                 tx,
+                releaseTrackedTx,
                 ...callbacksOf(finalTxKey),
                 ...get(),
               }),

@@ -1,6 +1,6 @@
 # FinalPollingError
 
-Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:117](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L117)
+Defined in: packages/pulsar-core/src/utils/initializePollingTracker.ts:117
 
 Thrown by a fetcher when no later check can change the answer, such as a chain the service does not cover: the tracker
 calls `onFailure()` and stops at once, also with `retryForeverEveryMs`. Any other error counts as a failed attempt.
@@ -61,7 +61,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3/node\_modules/typescript/lib/li
 
 > **name**: `string` = `'FinalPollingError'`
 
-Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:118](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L118)
+Defined in: packages/pulsar-core/src/utils/initializePollingTracker.ts:118
 
 #### Overrides
 

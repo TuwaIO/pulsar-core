@@ -2,7 +2,7 @@
 
 > **UseTxFinishedParams**\<`T`\> = `object`
 
-Defined in: [useTxFinished.tsx:12](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-react/src/hooks/useTxFinished.tsx#L12)
+Defined in: useTxFinished.tsx:12
 
 The parameters of [useTxFinished](/packages/pulsar-react/functions/useTxFinished.md).
 
@@ -20,7 +20,7 @@ The application transaction type.
 
 > **onFinished**: (`tx`) => `Promise`\<`void`\> \| `void`
 
-Defined in: [useTxFinished.tsx:25](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-react/src/hooks/useTxFinished.tsx#L25)
+Defined in: useTxFinished.tsx:25
 
 Called with the transaction when it reaches `Success`, `Failed` or `Replaced`, also when a tracker restarted after
 a page reload finishes it. The latest function is used, so an inline callback does not subscribe again. Its return
@@ -44,7 +44,7 @@ The transaction with its final `status`.
 
 > **subscribeTxFinished**: (`listener`) => () => `void`
 
-Defined in: [useTxFinished.tsx:17](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-react/src/hooks/useTxFinished.tsx#L17)
+Defined in: useTxFinished.tsx:17
 
 The store's `subscribeTxFinished` action (`createPulsarStore` from `@tuwaio/pulsar-core`). Pass a stable reference:
 the hook subscribes again whenever it changes.

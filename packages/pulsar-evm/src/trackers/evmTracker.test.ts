@@ -249,6 +249,22 @@ describe('evmTracker Unit Tests', () => {
     expect(baseTrackerParams.onSuccess).toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  test.each([`eip155:${sepolia.id}`, String(sepolia.id)])(
+    'normalizes string chainId %s via toEvmChainId when looking up the viem client',
+    async (stringChainId) => {
+      const mockReceipt = { status: 'success', transactionHash: baseTrackerParams.tx.txKey } as TransactionReceipt;
+      viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
+
+      await evmTracker({
+        ...baseTrackerParams,
+        tx: { ...baseTrackerParams.tx, chainId: stringChainId },
+      });
+
+      expect(baseTrackerParams.onSuccess).toHaveBeenCalledWith(mockTxDetails, mockReceipt, expect.anything());
+      expect(baseTrackerParams.onFailure).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // =================================================================================================
@@ -529,4 +545,26 @@ describe('evmTrackerForStore Unit Tests - TrackerCallbacks', () => {
     );
     vi.useRealTimers();
   });
+
+  test.each([`eip155:${sepolia.id}`, String(sepolia.id)])(
+    'normalizes string chainId %s in evmTrackerForStore before checking wagmi config',
+    async (stringChainId) => {
+      const mockReceipt = { status: 'success', blockNumber: 1n } as TransactionReceipt;
+      viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
+
+      const onSuccess = vi.fn();
+      const updateTxParams = vi.fn() as unknown as ITxTrackingStore<Transaction>['updateTxParams'];
+      const tx = { ...createMockTx(), chainId: stringChainId };
+
+      await evmTrackerForStore({
+        tx,
+        config,
+        updateTxParams,
+        transactionsPool: { [mockTxKey]: tx },
+        onSuccess,
+      });
+
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    },
+  );
 });

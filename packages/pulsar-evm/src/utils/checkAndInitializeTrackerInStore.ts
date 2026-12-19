@@ -38,14 +38,17 @@ export type InitializeTrackerParams<T extends Transaction> = Pick<
      * waits without a limit, the default, as collecting the signatures of several owners can take days.
      */
     safePendingTimeoutMs?: number | null;
+    /** Releases `txKey` from the store's tracked set if a tracker exits early without starting. */
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
 
 /** What older versions saved as the tracker of a Gelato relay task. */
 const REMOVED_GELATO_TRACKER = 'gelato';
 
 /** Lets a tracker run on its own: its result reaches the store, and only an error of the tracker itself lands here. */
-function inBackground(tracker: Promise<void>): void {
+function inBackground(tracker: Promise<void>, onError?: () => void): void {
   tracker.catch((error: unknown) => {
+    onError?.();
     console.error(`[Pulsar] A tracker stopped with an error: ${error instanceof Error ? error.name : 'Unknown'}.`);
   });
 }
@@ -77,6 +80,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
     case TransactionTracker.Ethereum:
       return inBackground(
         evmTrackerForStore({ tx, config, transactionsPool, onSuccess, onError, onReplaced, ...rest }),
+        () => rest.releaseTrackedTx?.(tx.txKey),
       );
 
     case TransactionTracker.ERC4337:
@@ -115,6 +119,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
       console.warn(`Unknown tracker type: '${tracker}'. Falling back to default EVM tracker.`);
       return inBackground(
         evmTrackerForStore({ tx, config, transactionsPool, onSuccess, onError, onReplaced, ...rest }),
+        () => rest.releaseTrackedTx?.(tx.txKey),
       );
   }
 }

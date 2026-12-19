@@ -3,6 +3,7 @@
  * `waitForTransactionReceipt`, `getTransactionConfirmations`, `getBlock`) through the wagmi client of the chain.
  */
 
+import { toEvmChainId } from '@tuwaio/orbit-core';
 import { createTxUpdater, ITxTrackingStore, TrackerCallbacks, Transaction } from '@tuwaio/pulsar-core';
 import { Config, getClient } from '@wagmi/core';
 import {
@@ -230,8 +231,10 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
     return onFailure(new Error('Transaction hash cannot be the zero hash.'));
   }
 
-  const client = getClient(config, { chainId: tx.chainId as number });
-  if (!client) {
+  // Normalize numeric, decimal-string, and CAIP-2 chain IDs (e.g. "eip155:1") before querying wagmi or wallet connections.
+  const chainId = toEvmChainId(tx.chainId);
+  const client = chainId === undefined ? undefined : getClient(config, { chainId });
+  if (!client || chainId === undefined) {
     return onFailure(new Error(`Could not create a viem client for chainId: ${tx.chainId}`));
   }
 
@@ -385,7 +388,7 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
     } catch (error) {
       // Known from an earlier run: a hash the node does not show is what a replaced transaction looks like
       if (slot) break;
-      txDetails = await readThroughWallet(config, tx.chainId as number, (wallet) => getTransaction(wallet, { hash }));
+      txDetails = await readThroughWallet(config, chainId, (wallet) => getTransaction(wallet, { hash }));
       if (!txDetails) {
         // An RPC error is no answer: past the limit, only the node saying it has no such transaction ends the wait
         const notFound = error instanceof Error && error.name === 'TransactionNotFoundError';
@@ -557,14 +560,29 @@ export async function evmTrackerForStore<T extends Transaction>(
     Pick<ITxTrackingStore<T>, 'updateTxParams' | 'transactionsPool'> &
     Partial<Pick<ITxTrackingStore<T>, 'isTxTracked'>> & {
       tx: T;
+      releaseTrackedTx?: (txKey: string) => void;
     } & TrackerCallbacks<T>,
 ) {
-  const { tx, config, updateTxParams, transactionsPool, isTxTracked, onSuccess, onError, onReplaced } = params;
+  const {
+    tx,
+    config,
+    updateTxParams,
+    transactionsPool,
+    isTxTracked,
+    releaseTrackedTx,
+    onSuccess,
+    onError,
+    onReplaced,
+  } = params;
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
 
-  // A limit of this page, not a result of the transaction: another page or a later one may have its network
-  if (!getClient(config, { chainId: tx.chainId as number })) {
+  // Normalize numeric, decimal-string, and CAIP-2 chain IDs before checking wagmi config.
+  const chainId = toEvmChainId(tx.chainId);
+  // A limit of this page, not a result of the transaction: another page or a later one may have its network.
+  // Release trackedTxKeys so remote sync, other tabs, or a later initialization can still resolve it.
+  if (chainId === undefined || !getClient(config, { chainId })) {
     console.warn(`[evmTracker] Chain ${tx.chainId} is not configured here: ${tx.txKey} stays as it is.`);
+    releaseTrackedTx?.(tx.txKey);
     return;
   }
 

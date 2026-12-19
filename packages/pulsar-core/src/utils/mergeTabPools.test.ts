@@ -111,6 +111,24 @@ describe('mergeTabPools', () => {
     expect(mergeTabPools(ours, proved, () => true).finished).toEqual(['0xa']);
   });
 
+  it("does not overwrite this tab's finished Failed with another tab's unproved Replaced", () => {
+    const oursFailed = pool(done('0xa', TransactionStatus.Failed));
+    const noReason = pool(done('0xa', TransactionStatus.Replaced));
+    const unknownReason = pool(
+      tx('0xa', { pending: false, status: TransactionStatus.Replaced, replacedReason: 'unknown' }),
+    );
+    const provedRepriced = pool(
+      tx('0xa', { pending: false, status: TransactionStatus.Replaced, replacedReason: 'repriced' }),
+    );
+
+    expect(mergeTabPools(oursFailed, noReason, () => false).finished).toEqual([]);
+    expect(mergeTabPools(oursFailed, noReason, () => false).pool['0xa'].status).toBe(TransactionStatus.Failed);
+    expect(mergeTabPools(oursFailed, unknownReason, () => false).finished).toEqual([]);
+    expect(mergeTabPools(oursFailed, unknownReason, () => false).pool['0xa'].status).toBe(TransactionStatus.Failed);
+    expect(mergeTabPools(oursFailed, provedRepriced, () => false).finished).toEqual(['0xa']);
+    expect(mergeTabPools(oursFailed, provedRepriced, () => false).pool['0xa'].status).toBe(TransactionStatus.Replaced);
+  });
+
   it('learns that the other tab has synced a transaction', () => {
     const ours = { '0xa': { txKey: '0xa', pending: true, syncStatus: 'pending-sync' } } as never;
     const theirs = { '0xa': { txKey: '0xa', pending: true, syncStatus: 'synced' } } as never;

@@ -2,7 +2,7 @@
 
 > **selectEvmTxExplorerLink**\<`T`\>(`params`): `string`
 
-Defined in: [utils/selectEvmTxExplorerLink.ts:25](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/utils/selectEvmTxExplorerLink.ts#L25)
+Defined in: utils/selectEvmTxExplorerLink.ts:25
 
 Builds the URL of a transaction page:
 - Safe transactions link to the transaction in the Safe web app ([gnosisSafeLinksHelper](/packages/pulsar-evm/variables/gnosisSafeLinksHelper.md)).

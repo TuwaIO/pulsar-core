@@ -3,7 +3,7 @@
  * on-chain stage of ERC-4337 and EIP-5792.
  */
 
-import { normalizeError } from '@tuwaio/orbit-core';
+import { normalizeError, toEvmChainId } from '@tuwaio/orbit-core';
 import {
   createAbandonCheck,
   EvmTransaction,
@@ -113,7 +113,8 @@ export function storeCallbacks<T extends Transaction>({
 } & TrackerCallbacks<T>) {
   const finishedAt = async (blockNumber: bigint, trackerClient?: Client) => {
     try {
-      const client = trackerClient ?? getClient(config, { chainId: tx.chainId as number });
+      const chainId = toEvmChainId(tx.chainId);
+      const client = trackerClient ?? (chainId === undefined ? undefined : getClient(config, { chainId }));
       if (!client) return dayjs().unix();
       return Number((await getBlock(client, { blockNumber })).timestamp);
     } catch (error) {

@@ -2,7 +2,7 @@
 
 > **initializePollingTracker**\<`R`, `T`\>(`config`): `void`
 
-Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:172](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L172)
+Defined in: packages/pulsar-core/src/utils/initializePollingTracker.ts:172
 
 Starts polling a transaction in the background and returns immediately. Does nothing if `tx.pending` is `false`.
 

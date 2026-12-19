@@ -3,6 +3,7 @@
  * EIP-5792 call batches.
  */
 
+import { toEvmChainId } from '@tuwaio/orbit-core';
 import { TrackerCallbacks, Transaction, TransactionStatus, UpdatableTransactionFields } from '@tuwaio/pulsar-core';
 import { Config, getClient } from '@wagmi/core';
 import dayjs from 'dayjs';
@@ -24,6 +25,7 @@ import { storeCallbacks, storeTrackerOptions } from './storeCallbacks';
  * @param params.config - The wagmi config; without it the transaction succeeds at once.
  * @param params.updateTx - The updater from `createTxUpdater` of `@tuwaio/pulsar-core`.
  * @param params.isTxTracked - `isTxTracked` of the store, when it has one.
+ * @param params.releaseTrackedTx - Releases `tx.txKey` from the store's tracked set if tracking exits early without starting.
  * @returns A promise that resolves when the on-chain tracking has finished.
  */
 export async function trackOnChainStage<T extends Transaction>({
@@ -32,6 +34,7 @@ export async function trackOnChainStage<T extends Transaction>({
   config,
   updateTx,
   isTxTracked,
+  releaseTrackedTx,
   onSuccess,
   onError,
   onReplaced,
@@ -41,18 +44,23 @@ export async function trackOnChainStage<T extends Transaction>({
   config?: Config;
   updateTx: (fields: UpdatableTransactionFields) => T | undefined;
   isTxTracked?: (txKey: string) => boolean;
+  releaseTrackedTx?: (txKey: string) => void;
 } & TrackerCallbacks<T>): Promise<void> {
   if (config) {
+    // Normalize numeric, decimal-string, and CAIP-2 chain IDs (e.g. "eip155:1") before querying wagmi.
+    const chainId = toEvmChainId(tx.chainId);
     // A missing chain in this page's wagmi config is a local limitation, not a transaction failure:
-    // skip evmTracker so an already-executed transaction is never falsely marked Failed.
-    if (!getClient(config, { chainId: tx.chainId as number })) {
+    // skip evmTracker so an already-executed transaction is never falsely marked Failed, and release
+    // the tracked key so remote sync or another tab can still heal it.
+    if (chainId === undefined || !getClient(config, { chainId })) {
       console.warn(`[trackOnChainStage] Chain ${tx.chainId} is not configured here: ${tx.txKey} stays as it is.`);
+      releaseTrackedTx?.(tx.txKey);
       return;
     }
 
     return evmTracker({
       tx: {
-        chainId: tx.chainId,
+        chainId,
         txKey: hash,
         requiredConfirmations: tx.requiredConfirmations,
       },

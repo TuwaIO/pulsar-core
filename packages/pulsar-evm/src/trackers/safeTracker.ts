@@ -3,7 +3,7 @@
  * `safeTxHash`.
  */
 
-import { normalizeError, OrbitAdapter } from '@tuwaio/orbit-core';
+import { normalizeError, OrbitAdapter, toEvmChainId } from '@tuwaio/orbit-core';
 import {
   createAbandonCheck,
   createTxUpdater,
@@ -158,7 +158,9 @@ export const createSafeFetcher = ({
     onReplaced,
     onIntervalTick,
   }: PollingFetcherParams<SafeTxStatusResponse, Pick<Transaction, 'txKey' | 'chainId' | 'from'>>): Promise<void> => {
-    const baseUrl = SafeTransactionServiceUrls[tx.chainId as number];
+    // Normalize numeric, decimal-string, and CAIP-2 chain IDs (e.g. "eip155:1") before Safe service lookup.
+    const chainId = toEvmChainId(tx.chainId);
+    const baseUrl = chainId === undefined ? undefined : SafeTransactionServiceUrls[chainId];
     if (!baseUrl) {
       // No later check can change this, unlike a service that is down: it must not poll forever
       throw new FinalPollingError(`Safe Transaction Service URL not found for chainId: ${tx.chainId}`);
@@ -284,15 +286,20 @@ export function safeTrackerForStore<T extends Transaction>({
   pendingTimeoutMs = null,
   notFoundGraceMs = STORE_NOT_FOUND_GRACE_MS,
   isTxTracked,
+  releaseTrackedTx,
 }: Pick<ITxTrackingStore<T>, 'updateTxParams' | 'removeTxFromPool' | 'transactionsPool'> &
   Partial<Pick<ITxTrackingStore<T>, 'isTxTracked'>> & {
     tx: T;
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T> &
   SafeTrackerOptions) {
-  if (!SafeTransactionServiceUrls[tx.chainId as number]) {
+  const chainId = toEvmChainId(tx.chainId);
+  if (chainId === undefined || !SafeTransactionServiceUrls[chainId]) {
     // A chain not listed in SafeTransactionServiceUrls is a tracker coverage limitation, not a failed execution:
-    // keep the transaction pending instead of failing via FinalPollingError.
+    // keep the transaction pending instead of failing via FinalPollingError, and release trackedTxKeys so remote
+    // sync or another tab can still resolve it.
     console.warn(`[safeTracker] Chain ${tx.chainId} has no Safe Transaction Service URL: ${tx.txKey} stays pending.`);
+    releaseTrackedTx?.(tx.txKey);
     return;
   }
 

@@ -1760,6 +1760,68 @@ describe('what the audit found in the store', () => {
     expect(store.getState().transactionsPool['0xfail'].error).toBeUndefined();
   });
 
+  it('clears stale isError and error and does not fire onError when healing local Failed to healthy remote Replaced', async () => {
+    const onError = vi.fn();
+    const onReplaced = vi.fn();
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+
+    await store.getState().executeTxAction({
+      actionFunction: async () => '0xfail',
+      params: createValidParams(),
+      onError,
+      onReplaced,
+    });
+
+    // Local tracker timed out and marked the transaction Failed without triggering onError yet (e.g. from another source).
+    store.getState().updateTxParams('0xfail', {
+      status: TransactionStatus.Failed,
+      pending: false,
+      isError: true,
+      error: { message: 'lost sight' },
+    } as never);
+
+    // Remote backend heals it to a healthy speed-up replacement with no error payload.
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xfail',
+        status: TransactionStatus.Replaced,
+        pending: false,
+        replacedReason: 'repriced',
+        replacedTxHash: '0xnew',
+      }),
+    ]);
+
+    const healed = store.getState().transactionsPool['0xfail'] as EvmTransaction;
+    expect(healed.status).toBe(TransactionStatus.Replaced);
+    expect(healed.isError).toBe(false);
+    expect(healed.error).toBeUndefined();
+    expect(onReplaced).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('releases trackedTxKeys when a tracker exits early via false return so remote updates can heal and init can retry', async () => {
+    const checkAndInitializeTrackerInStore = vi.fn().mockReturnValueOnce(false).mockResolvedValueOnce(undefined);
+    const store = createStore({
+      adapter: createAdapter({ checkAndInitializeTrackerInStore }),
+    });
+    await store.getState().addTxToPool(createTransaction({ txKey: '0xunconfigured' }));
+
+    await store.getState().initializeTransactionsPool();
+    expect(store.getState().isTxTracked('0xunconfigured')).toBe(false);
+
+    // Because it is not tracked locally, remote Failed can heal it instead of being ignored.
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xunconfigured',
+        pending: false,
+        status: TransactionStatus.Failed,
+        isError: true,
+      }),
+    ]);
+    expect(store.getState().transactionsPool['0xunconfigured'].status).toBe(TransactionStatus.Failed);
+  });
+
   it('ignores a remote Replaced with replacedReason "unknown" while a local tracker is running', async () => {
     const adapter = createAdapter();
     const store = createStore({ adapter });

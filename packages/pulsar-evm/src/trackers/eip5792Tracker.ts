@@ -173,6 +173,8 @@ export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
     tx: T;
     /** The wagmi config with the wallet that sent the batch; also used for the on-chain stage. */
     config: Config;
+    /** Releases `txKey` from the store's tracked set if stage 2 exits early without starting an on-chain watcher. */
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
 
 /**
@@ -197,19 +199,21 @@ export async function eip5792TrackerForStore<T extends Transaction>({
   updateTxParams,
   transactionsPool,
   isTxTracked,
+  releaseTrackedTx,
   onSuccess,
   onError,
   onReplaced,
 }: Eip5792TrackerForStoreParams<T>): Promise<void> {
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
   const onChain = (hash: Hex) =>
-    trackOnChainStage({ tx, hash, config, updateTx, isTxTracked, onSuccess, onError, onReplaced });
+    trackOnChainStage({ tx, hash, config, updateTx, isTxTracked, releaseTrackedTx, onSuccess, onError, onReplaced });
 
   // Resumed after a reload with the executing transaction known: only the on-chain stage is left
   const known = (tx as unknown as EvmTransaction).hash;
   if (known) {
     // Not awaited: whoever starts a tracker must not wait for a transaction that may stay pending for long
     void onChain(known).catch((error: unknown) => {
+      releaseTrackedTx?.(tx.txKey);
       console.error(`[Pulsar] A tracker stopped with an error: ${error instanceof Error ? error.name : 'Unknown'}.`);
     });
     return;

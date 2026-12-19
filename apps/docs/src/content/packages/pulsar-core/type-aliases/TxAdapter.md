@@ -2,7 +2,7 @@
 
 > **TxAdapter**\<`T`\> = `Pick`\<`BaseAdapter`, `"getExplorerUrl"`\> & `object`
 
-Defined in: [packages/pulsar-core/src/types.ts:451](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L451)
+Defined in: packages/pulsar-core/src/types.ts:450
 
 The contract a chain adapter implements to plug into the Pulsar store. `@tuwaio/pulsar-evm` and
 `@tuwaio/pulsar-solana` provide implementations.
@@ -39,12 +39,13 @@ The hash of the cancellation transaction.
 
 ### checkAndInitializeTrackerInStore
 
-> **checkAndInitializeTrackerInStore**: (`params`) => `Promise`\<`void`\> \| `void`
+> **checkAndInitializeTrackerInStore**: (`params`) => `Promise`\<`boolean` \| `void`\> \| `boolean` \| `void`
 
 Starts the background tracker of a transaction, and resolves once it has started, not when the transaction has finished:
 `executeTxAction` and `initializeTransactionsPool` wait for this. Trackers update the transaction through `updateTxParams`,
-and should stop when `isTxTracked` turns false. A tracker that ends with no final status leaves the transaction marked as
-tracked, so a later `initializeTransactionsPool` does not restart it. The
+and should stop when `isTxTracked` turns false. A tracker that cannot start or exits early without a final status
+(for example, when the chain is not configured on this page) can return `false` or call `releaseTrackedTx(tx.txKey)`
+so remote sync, other tabs, or a later initialization can still resolve it. The
 built-in trackers keep failed transactions in the pool; `removeTxFromPool` is available to custom trackers.
 
 #### Parameters
@@ -57,7 +58,7 @@ The transaction, the callbacks and the store members used by trackers.
 
 #### Returns
 
-`Promise`\<`void`\> \| `void`
+`Promise`\<`boolean` \| `void`\> \| `boolean` \| `void`
 
 ### checkChainForTx
 

@@ -1,6 +1,6 @@
 # NonceAlreadyUsedError
 
-Defined in: [utils/nonceAlreadyUsedError.ts:12](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/utils/nonceAlreadyUsedError.ts#L12)
+Defined in: utils/nonceAlreadyUsedError.ts:12
 
 The error of `speedUpTxAction` and `cancelTxAction`, as the `cause` of what they throw, when the nonce of the transaction is already
 used: the transaction was mined or replaced meanwhile, and no wallet prompt was opened. An app tells it by its `name`,
@@ -16,7 +16,7 @@ used: the transaction was mined or replaced meanwhile, and no wallet prompt was 
 
 > **new NonceAlreadyUsedError**(`hash`): `NonceAlreadyUsedError`
 
-Defined in: [utils/nonceAlreadyUsedError.ts:18](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/utils/nonceAlreadyUsedError.ts#L18)
+Defined in: utils/nonceAlreadyUsedError.ts:18
 
 #### Parameters
 
@@ -40,7 +40,7 @@ The hash of the transaction, or the key it is tracked under.
 
 > **name**: `string` = `'NonceAlreadyUsedError'`
 
-Defined in: [utils/nonceAlreadyUsedError.ts:13](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/utils/nonceAlreadyUsedError.ts#L13)
+Defined in: utils/nonceAlreadyUsedError.ts:13
 
 #### Overrides
 

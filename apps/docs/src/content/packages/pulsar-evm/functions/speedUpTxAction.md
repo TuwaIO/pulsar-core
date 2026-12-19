@@ -2,7 +2,7 @@
 
 > **speedUpTxAction**\<`T`\>(`params`): `Promise`\<`` `0x${string}` ``\>
 
-Defined in: [utils/speedUpTxAction.ts:41](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/utils/speedUpTxAction.ts#L41)
+Defined in: utils/speedUpTxAction.ts:41
 
 Speeds up a pending EVM transaction: asks the connected wallet to resend it (same `to`, `value`, `input` and nonce)
 with both EIP-1559 fees 15% above the fees last sent for this nonce, and at least at the market estimate, since a
