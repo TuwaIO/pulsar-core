@@ -14,7 +14,7 @@
     "postbuild": "tuwa-docs-search-index --force-language en"
   },
   "dependencies": {
-    "@tuwaio/docs-ui": "1.0.0-feat-payments-alpha.6.9d0929c",
+    "@tuwaio/docs-ui": "1.0.0-feat-payments-alpha.8.ca09b12",
     "@tuwaio/orbit-core": "1.0.0-feat-payments-alpha.2.ec683c3",
     "@tuwaio/pulsar-core": "workspace:^",
     "framer-motion": "^15.0.3",
