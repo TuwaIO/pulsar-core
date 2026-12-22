@@ -77,7 +77,7 @@ export async function pingWithSmartAccount() {
       type: 'ping',
       title: 'Smart account ping',
       tracker: TransactionTracker.ERC4337, // required for UserOperations
-      pimlicoApiKey, // or bundlerUrl; saved locally to resume tracking after a reload, never sent to onRemoteCreate
+      pimlicoApiKey, // saved locally to resume tracking after a reload, never sent to onRemoteCreate; or bundlerUrl, which is sent
     },
   });
 }

@@ -19,22 +19,19 @@ import { validateTransaction } from '../utils/transactionValidation';
 import { isFinishedStatus } from '../utils/txFinished';
 
 /**
- * Returns a copy of a transaction without the client-side secrets and endpoints that the client needs to resume
- * tracking locally but a backend must not receive (`pimlicoApiKey`, `bundlerUrl`, and legacy `gelatoApiKey`/`rpcUrl`).
+ * Returns a copy of a transaction without the secrets the client needs to resume tracking locally but a backend must
+ * not receive (`pimlicoApiKey`, and `gelatoApiKey` and `rpcUrl` of a record an older version saved). `bundlerUrl`
+ * stays: a backend that tracks a UserOperation learns its bundler only from the record.
  *
  * @param tx - The transaction.
- * @returns A shallow copy without client secrets or private RPC/bundler endpoints.
+ * @returns A shallow copy without the client secrets.
  */
 function omitClientSecrets<T extends Transaction>(tx: T): T {
-  const remoteTx: T & { pimlicoApiKey?: string; gelatoApiKey?: string; rpcUrl?: string; bundlerUrl?: string } = {
-    ...tx,
-  };
+  const remoteTx: T & { pimlicoApiKey?: string; gelatoApiKey?: string; rpcUrl?: string } = { ...tx };
   delete remoteTx.pimlicoApiKey;
   delete remoteTx.gelatoApiKey;
   // On a record an older version saved: an endpoint can hold a key
   delete remoteTx.rpcUrl;
-  // Bundler URLs frequently carry API keys in query parameters or path segments and must stay client-local
-  delete remoteTx.bundlerUrl;
   return remoteTx;
 }
 

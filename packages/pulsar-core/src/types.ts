@@ -198,8 +198,9 @@ export type EvmTransaction = BaseTransaction & {
   /** The native value sent, in wei, as a decimal string. */
   value?: string;
   /**
-   * Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction so
-   * tracking can resume after a reload, but never passed to `onRemoteCreate` because bundler URLs may carry API keys.
+   * Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction, so
+   * tracking can resume after a reload, and passed to `onRemoteCreate`: a backend that tracks the UserOperation needs its
+   * bundler. Do not put an API key in it that your backend must not see.
    */
   bundlerUrl?: string;
   /**
@@ -376,7 +377,8 @@ export interface SyncCallbacks<T extends Transaction> {
    * marks the transaction `'synced'` and removes the key; rejecting logs a warning and leaves the key for
    * `reconcileUnsyncedTransactions`, also across reloads. Reject (throw) on failure: a resolved promise counts as
    * synced. A transaction is never sent twice at the same time.
-   * @param tx - A copy of the pooled transaction without client-local secrets or endpoints (`pimlicoApiKey`, `bundlerUrl`, and legacy `gelatoApiKey`/`rpcUrl`).
+   * @param tx - A copy of the pooled transaction without `pimlicoApiKey`, and without `gelatoApiKey` and `rpcUrl` of a
+   * record an older version saved. `bundlerUrl` is part of it.
    */
   onRemoteCreate?: (tx: T) => Promise<void>;
 }

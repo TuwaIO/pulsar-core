@@ -19,8 +19,9 @@ Always `OrbitAdapter.EVM`.
 
 > `optional` **bundlerUrl?**: `string`
 
-Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction so
-tracking can resume after a reload, but never passed to `onRemoteCreate` because bundler URLs may carry API keys.
+Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction, so
+tracking can resume after a reload, and passed to `onRemoteCreate`: a backend that tracks the UserOperation needs its
+bundler. Do not put an API key in it that your backend must not see.
 
 ### hash?
 

@@ -320,14 +320,13 @@ describe('txTrackingStore remote sync', () => {
     expect(store.getState().unsyncedTxKeys?.[txHash]).toBeUndefined();
   });
 
-  it('never sends pimlicoApiKey, bundlerUrl, or legacy gelatoApiKey/rpcUrl to onRemoteCreate', async () => {
+  it('never sends pimlicoApiKey, or the gelatoApiKey and rpcUrl of a record an older version saved, to onRemoteCreate', async () => {
     const onRemoteCreate = vi.fn().mockResolvedValue(undefined);
     const store = createStore({ onRemoteCreate });
 
     await store.getState().addTxToPool({
       ...createTransaction(),
       pimlicoApiKey: 'pim_secret',
-      bundlerUrl: 'https://bundler.example/v2?apikey=secret',
       gelatoApiKey: 'gelato_secret',
       rpcUrl: 'https://rpc.example/secret-key',
     } as EvmTransaction);
@@ -337,10 +336,25 @@ describe('txTrackingStore remote sync', () => {
     expect(sentTx).not.toHaveProperty('pimlicoApiKey');
     expect(sentTx).not.toHaveProperty('gelatoApiKey');
     expect(sentTx).not.toHaveProperty('rpcUrl');
-    expect(sentTx).not.toHaveProperty('bundlerUrl');
-    // The local copy keeps the key and bundler URL, so tracking can resume after a reload.
+    // The local copy keeps the key, so tracking can resume after a reload.
     expect(store.getState().transactionsPool[txHash].pimlicoApiKey).toBe('pim_secret');
-    expect(store.getState().transactionsPool[txHash].bundlerUrl).toBe('https://bundler.example/v2?apikey=secret');
+  });
+
+  // A backend that tracks a UserOperation asks the bundler that took it, and the record is the only place that names
+  // it: Quasar answers a UserOperation of an app without a Pimlico key and without this address with 422, and the
+  // record never syncs
+  it('sends bundlerUrl to onRemoteCreate: a backend cannot track the UserOperation without it', async () => {
+    const onRemoteCreate = vi.fn().mockResolvedValue(undefined);
+    const store = createStore({ onRemoteCreate });
+
+    await store.getState().addTxToPool({
+      ...createTransaction(),
+      bundlerUrl: 'https://bundler.example',
+    } as EvmTransaction);
+
+    await vi.waitFor(() => expect(onRemoteCreate).toHaveBeenCalledTimes(1));
+    expect(onRemoteCreate.mock.calls[0][0]).toMatchObject({ bundlerUrl: 'https://bundler.example' });
+    expect(store.getState().transactionsPool[txHash].bundlerUrl).toBe('https://bundler.example');
   });
 
   it('does not send a transaction twice while its first sync is in flight', async () => {

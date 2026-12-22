@@ -2,7 +2,7 @@
 
 > **ITxInMemoryStore**\<`T`\> = `object` & [`TxInMemoryPagination`](/packages/pulsar-core/type-aliases/TxInMemoryPagination.md)
 
-Defined in: [packages/pulsar-core/src/types.ts:769](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L769)
+Defined in: [packages/pulsar-core/src/types.ts:771](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L771)
 
 The state and actions of the store created by `createTxInMemoryStore`: a paginated remote history merged with the
 local pool. Nothing in it is persisted.
