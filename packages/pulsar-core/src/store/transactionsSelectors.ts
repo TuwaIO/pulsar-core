@@ -64,7 +64,8 @@ export const selectAllTransactionsByActiveWallet = <T extends Transaction>(
 };
 
 /**
- * Returns the pending transactions sent by a wallet, oldest first. Addresses are compared case-insensitively.
+ * Returns the pending transactions sent by a wallet, oldest first. EVM addresses are compared in any case, Solana
+ * addresses exactly.
  *
  * @template T - The application transaction type.
  * @param transactionsPool - The transaction pool of the store.

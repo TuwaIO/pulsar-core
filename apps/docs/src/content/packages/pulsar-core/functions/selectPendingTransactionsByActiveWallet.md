@@ -2,9 +2,10 @@
 
 > **selectPendingTransactionsByActiveWallet**\<`T`\>(`transactionsPool`, `from`): `T`[]
 
-Defined in: [packages/pulsar-core/src/store/transactionsSelectors.ts:74](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/store/transactionsSelectors.ts#L74)
+Defined in: [packages/pulsar-core/src/store/transactionsSelectors.ts:75](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/store/transactionsSelectors.ts#L75)
 
-Returns the pending transactions sent by a wallet, oldest first. Addresses are compared case-insensitively.
+Returns the pending transactions sent by a wallet, oldest first. EVM addresses are compared in any case, Solana
+addresses exactly.
 
 ## Type Parameters
 

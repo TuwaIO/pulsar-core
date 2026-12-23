@@ -8,7 +8,7 @@
 
 ## 2. Tech Stack (Verified)
 
-- **Core:** TypeScript 6.0.3 (pinned exactly in the root and every `packages/*` `package.json`), Node.js 20+, pnpm v12+ (Workspace).
+- **Core:** TypeScript 6.0.3 (pinned exactly in the root and every `packages/*` `package.json`), Node.js 22+, pnpm v12+ (Workspace).
 - **State:** `zustand` v5 (peer `5.x.x`) with the `persist` middleware and `immer` v11 (peer `11.x.x`), `dayjs` (peer `1.x.x`) — peers of `pulsar-core`.
 - **Testing:** `vitest` v5 (run per package via `pnpm test`); `jsdom` for `pulsar-evm` and `pulsar-solana`.
 - **Web3 (EVM):** `viem` (peer `2.x.x`), `@wagmi/core` (peer `3.x.x`) and `@tuwaio/orbit-evm` (peer `>=0.3`) — peers of `pulsar-evm`; the last two are optional (`peerDependenciesMeta`) because the `@tuwaio/pulsar-evm/safe` entry does not import them.
