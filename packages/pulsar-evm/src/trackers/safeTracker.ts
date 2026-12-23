@@ -58,6 +58,12 @@ const STORE_NOT_FOUND_GRACE_MS = 10 * 60 * 1000;
 /** How often the store's tracker asks once 10 checks in a row failed: a service being down says nothing about a Safe. */
 const STORE_RETRY_EVERY_MS = 60_000;
 
+/** How long one request may take, its body included. */
+const REQUEST_TIMEOUT_MS = 10_000;
+
+/** Asks the service. A request that takes too long throws like a failed one, or a silent service would hold the tracker. */
+const askService = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
@@ -137,7 +143,7 @@ type SafeTxSameNonceResponse = {
  * - The service returns 404 past `notFoundGraceMs`: calls `onFailure()` without a response and stops polling, keeping the
  *   transaction. Within it, a 404 throws like a failed request.
  * - An unsupported chain throws `FinalPollingError` from `@tuwaio/pulsar-core`, so the polling tracker fails at once.
- *   Another failed request throws, so it counts as a failed attempt.
+ *   Another failed request, or one without an answer for 10 seconds, throws, so it counts as a failed attempt.
  *
  * @param options - The tracker options.
  * @param options.pendingTimeoutMs - How long the transaction may stay unexecuted; `null` waits without a limit.
@@ -167,7 +173,7 @@ export const createSafeFetcher = ({
     }
 
     // 1. Fetch the status of the primary transaction (encode txKey to prevent path/query injection).
-    const primaryTxResponse = await fetch(`${baseUrl}/multisig-transactions/${encodeURIComponent(tx.txKey)}/`);
+    const primaryTxResponse = await askService(`${baseUrl}/multisig-transactions/${encodeURIComponent(tx.txKey)}/`);
     if (!primaryTxResponse.ok) {
       // Treat 404 as a terminal failure (the service does not know the transaction).
       if (primaryTxResponse.status === 404) {
@@ -211,7 +217,7 @@ export const createSafeFetcher = ({
     // 3. If still pending, check for replacements.
     // This is necessary because another transaction with the same nonce might have been executed.
     const safeAddress = isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from;
-    const nonceTxsResponse = await fetch(
+    const nonceTxsResponse = await askService(
       // Checksummed: the service answers nothing for a lower-case address, so a replaced proposal was never seen
       `${baseUrl}/safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${encodeURIComponent(String(safeStatus.nonce))}`,
     );

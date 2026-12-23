@@ -253,6 +253,7 @@ describe('safeFetcher', () => {
       expect(pollingCallbacks.onSuccess).toHaveBeenCalledWith(primaryResponse);
       expect(fetch).toHaveBeenCalledWith(
         `https://safe-transaction-mainnet.safe.global/api/v1/multisig-transactions/${mockTxKey}/`,
+        expect.anything(),
       );
     },
   );
@@ -306,6 +307,7 @@ describe('safeFetcher', () => {
 
     expect(fetch).toHaveBeenCalledWith(
       `https://safe-transaction-mainnet.safe.global/api/v1/multisig-transactions/${encodeURIComponent(trickyKey)}/`,
+      expect.anything(),
     );
   });
 
@@ -452,6 +454,40 @@ describe('safeFetcher', () => {
 
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
+  });
+
+  // The tracker asks again only once a request has ended, and a browser keeps one with no answer open for minutes
+  test.each([
+    ['the transaction', []],
+    ['the other transactions of its nonce', [{ ok: true, json: async () => createMockSafeResponse() } as Response]],
+  ])('counts a request for %s that stays without an answer as a failed attempt', async (_name, answered) => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error('timed out')), ms);
+      return controller.signal;
+    });
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        }),
+    );
+    for (const answer of answered) vi.mocked(fetch).mockResolvedValueOnce(answer);
+
+    try {
+      let failed: unknown;
+      void safeFetcher({ tx: mockTx, ...pollingCallbacks }).catch((error: unknown) => (failed = error));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(failed).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toEqual(new Error('timed out'));
+      expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+      expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 
