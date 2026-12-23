@@ -22,6 +22,7 @@ import {
 } from '../types';
 import { keepsItsResult, mergeTabPools, provesNothing } from '../utils/mergeTabPools';
 import { normalizeRemoteTx } from '../utils/normalizeRemoteTx';
+import { RESULT_FIELDS } from '../utils/resultFields';
 import { DEFAULT_RETENTION_DAYS, evictedTransactionKeys, expiredTransactionKeys } from '../utils/transactionRetention';
 import { validateInitialTransactionParams, validateTransaction } from '../utils/transactionValidation';
 import { createTxFinishedNotifier, isFinishedStatus } from '../utils/txFinished';
@@ -210,17 +211,8 @@ export function createPulsarStore<T extends Transaction>({
         produce(before, (draft) => {
           const reopened = draft.transactionsPool[replacedTxHash] as EvmTransaction | undefined;
           if (!reopened) return;
+          for (const field of RESULT_FIELDS) delete reopened[field as keyof typeof reopened];
           reopened.pending = true;
-          for (const field of [
-            'status',
-            'isError',
-            'error',
-            'finishedTimestamp',
-            'replacedTxHash',
-            'replacedReason',
-          ] as const) {
-            delete reopened[field];
-          }
         }),
       );
       const tx = store.getState().transactionsPool[replacedTxHash];
@@ -262,11 +254,7 @@ export function createPulsarStore<T extends Transaction>({
       // It is in a block: this is how a record says so, and why speed-up and cancel are not offered on it
       confirmations: 1,
     } as unknown as T & Partial<EvmTransaction>;
-    for (const field of ['status', 'isError', 'error', 'finishedTimestamp', 'syncStatus'] as const) {
-      delete next[field as keyof typeof next];
-    }
-    delete next.replacedTxHash;
-    delete next.replacedReason;
+    for (const field of [...RESULT_FIELDS, 'syncStatus'] as const) delete next[field as keyof typeof next];
 
     // A record that never went to the backend has no row there to continue, such as a payment handed over from a checkout
     try {
@@ -436,6 +424,9 @@ export function createPulsarStore<T extends Transaction>({
                     if (remoteTx.error) localTx.error = remoteTx.error;
                     else delete localTx.error;
                   }
+                  if (remoteTx.status === TransactionStatus.Failed && remoteTx.mightHaveLanded) {
+                    localTx.mightHaveLanded = true;
+                  } else delete localTx.mightHaveLanded;
                   const remote = remoteTx as unknown as EvmTransaction;
                   const local = localTx as unknown as EvmTransaction;
                   if (remote.hash) local.hash = remote.hash;

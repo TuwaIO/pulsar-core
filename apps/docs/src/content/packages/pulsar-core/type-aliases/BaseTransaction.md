@@ -25,7 +25,7 @@ keep `solana:<cluster>` (for example `solana:devnet`); the trackers and explorer
 
 > `optional` **confirmations?**: `number` \| `string` \| `null`
 
-Defined in: [packages/pulsar-core/src/types.ts:141](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L141)
+Defined in: [packages/pulsar-core/src/types.ts:148](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L148)
 
 Confirmations reported by the tracker while the transaction is pending. The Solana tracker sets it to `'MAX'` when
 the transaction is finalized. For a Safe transaction it is the number of owners who have confirmed it so far.
@@ -36,7 +36,7 @@ the transaction is finalized. For a Safe transaction it is the number of owners 
 
 > **connectorType**: `string`
 
-Defined in: [packages/pulsar-core/src/types.ts:130](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L130)
+Defined in: [packages/pulsar-core/src/types.ts:137](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L137)
 
 The connector that signed the transaction, for example `evm:metamask` or `solana:phantom`.
 
@@ -107,7 +107,7 @@ Defined in: [packages/pulsar-core/src/types.ts:95](https://github.com/TuwaIO/pul
 
 > `optional` **isTrackedModalOpen?**: `boolean`
 
-Defined in: [packages/pulsar-core/src/types.ts:97](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L97)
+Defined in: [packages/pulsar-core/src/types.ts:104](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L104)
 
 UI flag for a detailed tracking modal. Set from `withTrackedModal`; `closeTxTrackedModal` sets it to `false`.
 
@@ -117,9 +117,22 @@ UI flag for a detailed tracking modal. Set from `withTrackedModal`; `closeTxTrac
 
 > **localTimestamp**: `number`
 
-Defined in: [packages/pulsar-core/src/types.ts:99](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L99)
+Defined in: [packages/pulsar-core/src/types.ts:106](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L106)
 
 Unix timestamp (seconds) when `executeTxAction` started. The pool is ordered and evicted by this value.
+
+***
+
+### mightHaveLanded?
+
+> `optional` **mightHaveLanded?**: `boolean`
+
+Defined in: [packages/pulsar-core/src/types.ts:102](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L102)
+
+`true` on a `Failed` transaction that may have moved something all the same: only some calls of its batch went through, or
+the tracker gave up without an answer from the chain. Sending it again could do the same twice, so offer no Retry and send
+the user to the wallet or a block explorer. Trackers leave it out when nothing went through: a revert, an expired Solana
+blockhash, calls the wallet did not send.
 
 ***
 
@@ -127,7 +140,7 @@ Unix timestamp (seconds) when `executeTxAction` started. The pool is ordered and
 
 > `optional` **payload?**: `Record`\<`string`, `string` \| `number`\>
 
-Defined in: [packages/pulsar-core/src/types.ts:104](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L104)
+Defined in: [packages/pulsar-core/src/types.ts:111](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L111)
 
 Custom JSON data of the application. The UTF-8 JSON must be 10 KB or less, and string keys and values must not
 contain executable-like patterns.
@@ -138,7 +151,7 @@ contain executable-like patterns.
 
 > **pending**: `boolean`
 
-Defined in: [packages/pulsar-core/src/types.ts:106](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L106)
+Defined in: [packages/pulsar-core/src/types.ts:113](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L113)
 
 `true` while the transaction is tracked; trackers set it to `false` when it reaches a terminal status.
 
@@ -148,7 +161,7 @@ Defined in: [packages/pulsar-core/src/types.ts:106](https://github.com/TuwaIO/pu
 
 > `optional` **requiredConfirmations?**: `number`
 
-Defined in: [packages/pulsar-core/src/types.ts:136](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L136)
+Defined in: [packages/pulsar-core/src/types.ts:143](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L143)
 
 Number of block confirmations the EVM trackers wait for before marking the transaction successful. Defaults to 1.
 The Solana tracker always waits for the `finalized` commitment instead. For a Safe transaction, the Safe tracker
@@ -160,7 +173,7 @@ writes the number of owner confirmations the Safe needs to execute it (its thres
 
 > `optional` **status?**: [`TransactionStatus`](/packages/pulsar-core/enumerations/TransactionStatus.md)
 
-Defined in: [packages/pulsar-core/src/types.ts:108](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L108)
+Defined in: [packages/pulsar-core/src/types.ts:115](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L115)
 
 The terminal status, set together with `pending: false`.
 
@@ -170,7 +183,7 @@ The terminal status, set together with `pending: false`.
 
 > `optional` **syncStatus?**: `"synced"` \| `"pending-sync"`
 
-Defined in: [packages/pulsar-core/src/types.ts:147](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L147)
+Defined in: [packages/pulsar-core/src/types.ts:154](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L154)
 
 Remote sync state, set only when the store has an `onRemoteCreate` callback: `'pending-sync'` from the moment the
 transaction is added until `onRemoteCreate` resolves (the key is listed in `unsyncedTxKeys` meanwhile and retried
@@ -182,7 +195,7 @@ if the call fails), then `'synced'`.
 
 > `optional` **title?**: `string` \| \[`string`, `string`, `string`, `string`\]
 
-Defined in: [packages/pulsar-core/src/types.ts:119](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L119)
+Defined in: [packages/pulsar-core/src/types.ts:126](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L126)
 
 User-facing title: one string for every state, or a tuple for the `[pending, success, error, replaced]` states.
 Each string must be 100 characters or less and must not contain executable-like patterns such as `eval(` or
@@ -201,7 +214,7 @@ title: ['Processing swap', 'Swap complete', 'Swap error', 'Swap replaced'];
 
 > **tracker**: [`TransactionTracker`](/packages/pulsar-core/enumerations/TransactionTracker.md)
 
-Defined in: [packages/pulsar-core/src/types.ts:121](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L121)
+Defined in: [packages/pulsar-core/src/types.ts:128](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L128)
 
 The tracker that monitors the transaction.
 
@@ -211,7 +224,7 @@ The tracker that monitors the transaction.
 
 > **txKey**: `string`
 
-Defined in: [packages/pulsar-core/src/types.ts:126](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L126)
+Defined in: [packages/pulsar-core/src/types.ts:133](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L133)
 
 The key of the transaction in the pool: the transaction hash, `userOpHash` (ERC-4337), `safeTxHash` (Safe) or
 Solana signature.
@@ -222,6 +235,6 @@ Solana signature.
 
 > **type**: `string`
 
-Defined in: [packages/pulsar-core/src/types.ts:128](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L128)
+Defined in: [packages/pulsar-core/src/types.ts:135](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L135)
 
 Application-specific type of the transaction, for example `'SWAP'` or `'APPROVE'`.

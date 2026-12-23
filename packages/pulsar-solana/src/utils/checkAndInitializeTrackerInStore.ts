@@ -63,6 +63,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
         pending: false,
         isError: true,
         error: normalizeError(new Error(`Unsupported tracker type: "${tracker}"`)),
+        mightHaveLanded: true,
       });
       break;
   }

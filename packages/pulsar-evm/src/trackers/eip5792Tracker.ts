@@ -40,6 +40,11 @@ export type Eip5792FetchResult = {
   hash?: Hex;
   /** The failure reason. */
   reason?: string;
+  /**
+   * `true` on a failure when some of the calls went through all the same, as in a wallet that sends them one by one: sent again,
+   * the batch would do them twice.
+   */
+  mightHaveLanded?: boolean;
 };
 
 /** The transaction fields the fetcher reads: the batch ID as `txKey`. */
@@ -54,7 +59,8 @@ export type Eip5792FetcherTx = Pick<Transaction, 'txKey'>;
  * - Executed with every receipt `success`: stops polling (keeping the transaction) and calls `onSuccess` with the hash
  *   of the last receipt.
  * - Failed (status codes 400, 500, 600) or a reverted receipt: stops polling (keeping the transaction) and calls
- *   `onFailure` with the reason and the hash, if any.
+ *   `onFailure` with the reason and the hash, if any, and with `mightHaveLanded: true` when some of the calls went through
+ *   (status code 600, or a receipt that says `success`).
  * - An error (no connected wallet, a wallet without EIP-5792) is rethrown, so the polling tracker counts it as a failed
  *   attempt.
  *
@@ -82,12 +88,15 @@ export function createEip5792Fetcher(config: Config) {
       return;
     }
     if (status.status === 'failure' || (status.status === 'success' && hasRevertedReceipt)) {
+      // By the wallet's word (6xx), or by a receipt whatever the code
+      const isPartial = status.statusCode >= 600 || receipts.some((receipt) => receipt.status === 'success');
       stopPolling({ withoutRemoving: true });
       onFailure({
         status: 'failed',
         statusCode: status.statusCode,
         ...(hash ? { hash } : {}),
-        reason: FAILURE_REASONS[status.statusCode] ?? 'The calls reverted on-chain.',
+        reason: FAILURE_REASONS[isPartial ? 600 : status.statusCode] ?? 'The calls reverted on-chain.',
+        ...(isPartial && { mightHaveLanded: true }),
       });
       return;
     }
@@ -182,7 +191,7 @@ export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
  *
  * 1. Wallet: polls the batch status every 2 s, and every minute after 60 consecutive failed attempts (e.g. while no wallet
  *    is connected, as the batch may be mined by then). When the wallet has executed the batch, writes the transaction
- *    `hash`. Only a failed batch marks the transaction `Failed`.
+ *    `hash`. Only a failed batch marks the transaction `Failed`, with `mightHaveLanded: true` when some of its calls went through.
  * 2. On-chain: follows the executing transaction with {@link evmTracker} and writes the details, confirmations and the
  *    final `Success`, `Failed` or `Replaced` status.
  *
@@ -244,6 +253,7 @@ export async function eip5792TrackerForStore<T extends Transaction>({
         isError: true,
         ...(result?.hash ? { hash: result.hash } : {}),
         error: normalizeError(error),
+        ...((!result || result.mightHaveLanded) && { mightHaveLanded: true }),
         finishedTimestamp: dayjs().unix(),
       });
       if (onError && updatedTx) onError(error, updatedTx);

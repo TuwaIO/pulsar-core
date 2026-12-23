@@ -113,6 +113,8 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 }
 ```
 
+如果钱包不在同一笔交易中执行这些调用，最终可能只完成其中一部分。此时 `onFailure` 会收到 `mightHaveLanded: true`，状态库也会将其写入交易：不要让用户再次发送这样的批量调用，否则已完成的调用会再执行一次。
+
 在状态库中，请从 `actionFunction` 返回批量调用 ID，并传入 `tracker: TransactionTracker.EIP5792`：状态库的追踪器会写入执行交易的 `hash`，随后在链上追踪它；重新加载后，会从已到达的阶段继续。
 
 ---

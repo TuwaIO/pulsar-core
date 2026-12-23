@@ -86,7 +86,7 @@ const mergeTransactionIntoPool = <T extends Transaction>(
         return true;
       }
       if (keepsItsResult(existingTx.status, tx.status) || (source === 'remote' && provesNothing(tx))) return false;
-      pool[tx.txKey] = { ...existingTx, ...tx, error: tx.error };
+      pool[tx.txKey] = { ...existingTx, ...tx, error: tx.error, mightHaveLanded: tx.mightHaveLanded };
       return true;
     }
 

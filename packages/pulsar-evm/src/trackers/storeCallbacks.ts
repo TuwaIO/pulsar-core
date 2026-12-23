@@ -200,6 +200,8 @@ export function storeCallbacks<T extends Transaction>({
         pending: false,
         isError: true,
         error: normalizeError(error),
+        // Giving up says nothing about the chain: a node that never showed the hash may be the only one without it
+        mightHaveLanded: true,
         finishedTimestamp: dayjs().unix(),
       });
 

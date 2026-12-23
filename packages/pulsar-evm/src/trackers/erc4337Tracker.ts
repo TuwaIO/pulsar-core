@@ -342,6 +342,8 @@ export async function erc4337TrackerForStore<T extends Transaction>({
         isError: true,
         hash,
         error: normalizeError(err),
+        // Only its own receipt says that a UserOperation did nothing
+        ...(!response?.receipt && { mightHaveLanded: true }),
         finishedTimestamp: dayjs().unix(),
       });
 

@@ -1949,3 +1949,86 @@ describe('what the audit found in the store', () => {
     warn.mockRestore();
   });
 });
+
+// A Retry is offered by this field: left on a record the chain has answered, or missing on one it has not, it says the opposite
+describe('a Failed that might have landed', () => {
+  const KEY = '0xlost';
+  const lost = { status: TransactionStatus.Failed, pending: false, isError: true, mightHaveLanded: true };
+  const record = (fields: Partial<EvmTransaction> = {}) =>
+    createTransaction({ txKey: KEY, localTimestamp: Math.floor(Date.now() / 1000), ...fields });
+  const withRecord = async () => {
+    const store = createStore();
+    await store.getState().addTxToPool(record({ pending: true, status: undefined }));
+    return { store, read: (key = KEY) => store.getState().transactionsPool[key] };
+  };
+
+  it('says so on the record', async () => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, lost);
+    expect(read()).toMatchObject(lost);
+  });
+
+  it.each([
+    [
+      'the tracker of this page',
+      (store: ReturnType<typeof createStore>) =>
+        store.getState().updateTxParams(KEY, { status: TransactionStatus.Success, pending: false, isError: false }),
+    ],
+    [
+      'a server',
+      (store: ReturnType<typeof createStore>) =>
+        store.getState().injectExternalPendingTxs([record({ status: TransactionStatus.Success, pending: false })]),
+    ],
+    [
+      'a server that kept the word of the failure',
+      (store: ReturnType<typeof createStore>) =>
+        store
+          .getState()
+          .injectExternalPendingTxs([
+            record({ status: TransactionStatus.Success, pending: false, mightHaveLanded: true }),
+          ]),
+    ],
+  ])('no longer does once %s has the answer of the chain', async (_name, answer) => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, lost);
+
+    await answer(store);
+
+    expect(read().status).toBe(TransactionStatus.Success);
+    expect(read().mightHaveLanded).toBeUndefined();
+  });
+
+  it('is not written over an answer of the chain by a writer that lost sight of it', async () => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, { status: TransactionStatus.Success, pending: false, isError: false });
+
+    store.getState().updateTxParams(KEY, lost);
+
+    expect(read().status).toBe(TransactionStatus.Success);
+    expect(read().mightHaveLanded).toBeUndefined();
+  });
+
+  it('does not go on into the record of a speed-up found later', async () => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, lost);
+
+    store.getState().updateTxParams(KEY, {
+      status: TransactionStatus.Replaced,
+      pending: false,
+      replacedReason: 'repriced',
+      replacedTxHash: '0xfaster',
+    });
+
+    expect(read('0xfaster')).toMatchObject({ pending: true, replaces: KEY });
+    expect(read('0xfaster').mightHaveLanded).toBeUndefined();
+    expect(read().mightHaveLanded).toBeUndefined();
+  });
+
+  it('is learned from a server with its Failed', async () => {
+    const { store, read } = await withRecord();
+
+    await store.getState().injectExternalPendingTxs([record(lost)]);
+
+    expect(read()).toMatchObject(lost);
+  });
+});

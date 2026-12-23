@@ -257,8 +257,8 @@ export const safeFetcher = createSafeFetcher();
  *
  * A service that cannot be reached says nothing about the Safe: after 10 consecutive failed attempts it keeps asking every
  * minute. Tracking gives up on a 404 that lasts 10 minutes, or when the transaction is still pending `pendingTimeoutMs`
- * after it was proposed (no limit by default); the transaction is then marked `Failed` with an error that says why, and it
- * stays in the pool.
+ * after it was proposed (no limit by default); the transaction is then marked `Failed` with an error that says why and
+ * `mightHaveLanded: true`, as the owners can still execute it, and it stays in the pool.
  *
  * Side effects: sends requests to the Safe Transaction Service. The callbacks receive the transaction with every update
  * written by the tracker.
@@ -350,6 +350,8 @@ export function safeTrackerForStore<T extends Transaction>({
         isError: true,
         hash: response?.transactionHash ?? undefined,
         error: normalizeError(err),
+        // Not executed yet, the owners can still sign and execute it
+        ...(!response?.isExecuted && { mightHaveLanded: true }),
         finishedTimestamp: response?.executionDate ? dayjs(response.executionDate).unix() : undefined,
       });
       if (onError && updatedTx) {

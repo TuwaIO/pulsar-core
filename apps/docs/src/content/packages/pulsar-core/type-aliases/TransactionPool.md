@@ -2,7 +2,7 @@
 
 > **TransactionPool**\<`T`\> = `Record`\<`string`, `T`\>
 
-Defined in: [packages/pulsar-core/src/types.ts:541](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L541)
+Defined in: [packages/pulsar-core/src/types.ts:548](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L548)
 
 The transaction pool: transactions indexed by `txKey`.
 

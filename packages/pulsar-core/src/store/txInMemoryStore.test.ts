@@ -198,13 +198,15 @@ describe('createTxInMemoryStore: what the local tracker knows and a server does 
     });
 
   it('lets the chain correct a Failed from a server', () => {
-    const store = make({ [key]: withStatus(TransactionStatus.Failed, { error: { message: 'Timed out' } }) });
+    const lost = { error: { message: 'Timed out' }, mightHaveLanded: true };
+    const store = make({ [key]: withStatus(TransactionStatus.Failed, lost) });
 
     store.getState().syncWithLocalPool({ [key]: withStatus(TransactionStatus.Success) } as never);
 
     const tx = store.getState().transactionsPool[key];
     expect(tx.status).toBe(TransactionStatus.Success);
     expect(tx.error).toBeUndefined();
+    expect(tx.mightHaveLanded).toBeUndefined();
   });
 
   it("takes what this page's tracker found over a Failed from a server, a reason it does not know too", () => {

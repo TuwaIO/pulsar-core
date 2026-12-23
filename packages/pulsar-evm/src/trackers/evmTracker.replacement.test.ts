@@ -1056,6 +1056,7 @@ describe('evmTrackerForStore on the real viem', () => {
 
     await pass(23 * 3600 + 60);
     expect(store.current().status).toBe(TransactionStatus.Failed);
+    expect(store.current().mightHaveLanded).toBe(true);
     expect(store.onError).toHaveBeenCalledOnce();
   });
 

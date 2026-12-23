@@ -481,6 +481,8 @@ describe('evmTrackerForStore Unit Tests - TrackerCallbacks', () => {
         pending: false,
       }),
     );
+    // A revert moved nothing: a Retry is right
+    expect(vi.mocked(updateTxParams).mock.lastCall?.[1]).not.toHaveProperty('mightHaveLanded');
   });
 
   test('should update transaction status to Replaced via updateTxParams', async () => {

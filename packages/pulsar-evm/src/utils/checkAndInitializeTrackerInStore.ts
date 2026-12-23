@@ -112,6 +112,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
           pending: false,
           isError: true,
           error: { message },
+          mightHaveLanded: true,
           finishedTimestamp: dayjs().unix(),
         } as Parameters<typeof rest.updateTxParams>[1]);
         return;

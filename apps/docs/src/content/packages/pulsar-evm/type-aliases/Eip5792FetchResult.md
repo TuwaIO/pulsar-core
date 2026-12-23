@@ -18,6 +18,17 @@ The hash of the transaction that executed the batch (its last receipt), once kno
 
 ***
 
+### mightHaveLanded?
+
+> `optional` **mightHaveLanded?**: `boolean`
+
+Defined in: [trackers/eip5792Tracker.ts:47](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L47)
+
+`true` on a failure when some of the calls went through all the same, as in a wallet that sends them one by one: sent again,
+the batch would do them twice.
+
+***
+
 ### reason?
 
 > `optional` **reason?**: `string`

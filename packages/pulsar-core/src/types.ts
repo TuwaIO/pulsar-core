@@ -93,6 +93,13 @@ export type BaseTransaction = {
   from: string;
   /** `true` when the transaction failed; set by trackers together with `status: Failed`. */
   isError?: boolean;
+  /**
+   * `true` on a `Failed` transaction that may have moved something all the same: only some calls of its batch went through, or
+   * the tracker gave up without an answer from the chain. Sending it again could do the same twice, so offer no Retry and send
+   * the user to the wallet or a block explorer. Trackers leave it out when nothing went through: a revert, an expired Solana
+   * blockhash, calls the wallet did not send.
+   */
+  mightHaveLanded?: boolean;
   /** UI flag for a detailed tracking modal. Set from `withTrackedModal`; `closeTxTrackedModal` sets it to `false`. */
   isTrackedModalOpen?: boolean;
   /** Unix timestamp (seconds) when `executeTxAction` started. The pool is ordered and evicted by this value. */
@@ -559,6 +566,7 @@ export type UpdatableTransactionFields = Partial<
     | 'finishedTimestamp'
     | 'isTrackedModalOpen'
     | 'isError'
+    | 'mightHaveLanded'
     | 'maxPriorityFeePerGas'
     | 'maxFeePerGas'
     | 'input'
@@ -615,9 +623,9 @@ export interface IInitializeTxTrackingStore<T extends Transaction> {
    * `TxFinishedListener`).
    * @param txKey - The key of the transaction.
    * @param fields - The fields to merge.
-   * Once a transaction has a final status, its result fields (`status`, `pending`, `isError`, `error`, `finishedTimestamp`,
-   * `replacedTxHash`, `replacedReason`) are kept against a later write, as a late writer only lost sight of it. The one
-   * exception is `Success` or `Replaced` over a `Failed`: the chain corrects what a time limit may have said.
+   * Once a transaction has a final status, its result fields (`status`, `pending`, `isError`, `error`, `mightHaveLanded`,
+   * `finishedTimestamp`, `replacedTxHash`, `replacedReason`) are kept against a later write, as a late writer only lost sight
+   * of it. The one exception is `Success` or `Replaced` over a `Failed`: the chain corrects what a time limit may have said.
    * @returns The transaction as the store holds it after the write, or `undefined` when it is not in the pool.
    */
   updateTxParams: (txKey: string, fields: UpdatableTransactionFields) => T | undefined | void;

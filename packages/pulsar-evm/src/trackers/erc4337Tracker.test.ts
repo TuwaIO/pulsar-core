@@ -476,6 +476,23 @@ describe('erc4337Tracker', () => {
       expect(mockParams.onError).toHaveBeenCalled();
     });
 
+    test('says a failed UserOperation might have landed unless its own receipt says it reverted', async () => {
+      await erc4337TrackerForStore(mockParams);
+      const config = vi.mocked(initializePollingTracker).mock.calls[0][0] as unknown as {
+        onFailure: (res?: Erc4337FetchResult) => void;
+      };
+      const written = () => vi.mocked(mockParams.updateTxParams).mock.lastCall?.[1];
+
+      config.onFailure({ receipt: { success: false } as never, status: 'failed', reason: 'AA23 reverted' });
+      expect(written()).toMatchObject({ status: TransactionStatus.Failed });
+      expect(written()).not.toHaveProperty('mightHaveLanded');
+
+      config.onFailure({ receipt: null, status: 'failed', reason: 'Invalid chainId: x' });
+      expect(written()).toMatchObject({ status: TransactionStatus.Failed, mightHaveLanded: true });
+      config.onFailure();
+      expect(written()).toMatchObject({ status: TransactionStatus.Failed, mightHaveLanded: true });
+    });
+
     test('should not mark transaction Success when onSuccess receives no hash', async () => {
       await erc4337TrackerForStore(mockParams);
 

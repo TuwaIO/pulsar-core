@@ -113,6 +113,8 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 }
 ```
 
+A wallet that does not execute the calls as one transaction can end with only some of them done. `onFailure` then gets `mightHaveLanded: true`, and the store writes it to the transaction: do not offer to send such a batch again, as the calls that went through would run twice.
+
 In the store, return the batch ID from `actionFunction` and pass `tracker: TransactionTracker.EIP5792`: the store tracker writes the executing transaction's `hash` and then follows it on-chain, and after a reload resumes at the stage it reached.
 
 ---

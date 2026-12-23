@@ -253,7 +253,26 @@ describe('solanaTrackerForStore', () => {
         raw: expect.anything(),
       }),
       finishedTimestamp: expect.any(Number),
+      mightHaveLanded: true,
     });
+  });
+
+  // `expired: false` is a page that came back late to a node which may keep no old statuses
+  test.each([
+    ['an on-chain error', { err: 'AccountInUse', confirmationStatus: 'finalized' }, false],
+    ['an expired blockhash', { err: null, confirmationStatus: null, expired: true }, false],
+    ['no answer for a signature, long after', { err: null, confirmationStatus: null, expired: false }, true],
+    ['an hour in a block that did not stay', { err: null, confirmationStatus: 'processed' }, true],
+  ] as const)('after %s it says whether the transaction might have landed', async (_name, answer, mightHaveLanded) => {
+    await solanaTrackerForStore(mockParams);
+    const config = vi.mocked(initializePollingTracker).mock.calls[0][0];
+
+    config.onFailure({ slot: 1, confirmations: 0, ...answer });
+
+    const written = vi.mocked(mockParams.updateTxParams).mock.lastCall?.[1];
+    expect(written?.status).toBe(TransactionStatus.Failed);
+    if (mightHaveLanded) expect(written?.mightHaveLanded).toBe(true);
+    else expect(written).not.toHaveProperty('mightHaveLanded');
   });
 
   test('should call user onError callback on timeout', () => {

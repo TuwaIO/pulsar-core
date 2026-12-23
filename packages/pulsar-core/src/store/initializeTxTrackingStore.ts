@@ -14,6 +14,7 @@ import {
   UpdatableTransactionFields,
 } from '../types';
 import { keepsItsResult } from '../utils/mergeTabPools';
+import { RESULT_FIELDS } from '../utils/resultFields';
 import { DEFAULT_RETENTION_DAYS, expiredTransactionKeys } from '../utils/transactionRetention';
 import { validateTransaction } from '../utils/transactionValidation';
 import { isFinishedStatus } from '../utils/txFinished';
@@ -34,17 +35,6 @@ function omitClientSecrets<T extends Transaction>(tx: T): T {
   delete remoteTx.rpcUrl;
   return remoteTx;
 }
-
-/** The fields of a final result, kept once a transaction has one. */
-const RESULT_FIELDS: readonly (keyof UpdatableTransactionFields)[] = [
-  'status',
-  'pending',
-  'isError',
-  'error',
-  'finishedTimestamp',
-  'replacedTxHash',
-  'replacedReason',
-];
 
 function withoutResultFields(fields: UpdatableTransactionFields): UpdatableTransactionFields {
   const rest = { ...fields };
@@ -224,7 +214,7 @@ export function initializeTxTrackingStore<T extends Transaction>({
               // sight of the transaction, and must not turn a mined transaction into a failed one. A Failed can be taken
               // back by the chain's answer: it may have come from a server's time limit.
               Object.assign(tx, keepsResult ? withoutResultFields(fields) : fields);
-              if (wasFinished && !keepsResult) (tx as { error?: unknown }).error = undefined;
+              if (wasFinished && !keepsResult) Object.assign(tx, { error: undefined, mightHaveLanded: undefined });
             }
           }),
         );

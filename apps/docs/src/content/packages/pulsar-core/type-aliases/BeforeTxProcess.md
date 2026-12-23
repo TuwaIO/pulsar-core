@@ -2,7 +2,7 @@
 
 > **BeforeTxProcess** = () => `Promise`\<`void`\> \| `void`
 
-Defined in: [packages/pulsar-core/src/types.ts:394](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L394)
+Defined in: [packages/pulsar-core/src/types.ts:401](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L401)
 
 Preflight callback run by `executeTxAction` after metadata validation and the chain check (which can ask the wallet
 to switch networks), before `actionFunction` asks the wallet to sign. It receives no transaction data.

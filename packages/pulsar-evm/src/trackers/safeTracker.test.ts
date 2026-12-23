@@ -101,6 +101,22 @@ describe('safeTrackerForStore', () => {
     expect(mockParams.removeTxFromPool).not.toHaveBeenCalled();
   });
 
+  test('says a failed proposal might still land unless the Safe has executed it', () => {
+    safeTrackerForStore(mockParams);
+    const config = vi.mocked(initializePollingTracker).mock.calls[0][0];
+    const written = () => vi.mocked(mockParams.updateTxParams).mock.lastCall?.[1];
+
+    config.onFailure(createMockSafeResponse({ isExecuted: true, isSuccessful: false }));
+    expect(written()).toMatchObject({ status: TransactionStatus.Failed });
+    expect(written()).not.toHaveProperty('mightHaveLanded');
+
+    // The owners can go on signing it, and a service that does not know it says nothing about the chain
+    config.onFailure(createMockSafeResponse({ isExecuted: false }));
+    expect(written()).toMatchObject({ status: TransactionStatus.Failed, mightHaveLanded: true });
+    config.onFailure();
+    expect(written()).toMatchObject({ status: TransactionStatus.Failed, mightHaveLanded: true });
+  });
+
   test('should call user onSuccess callback when transaction succeeds', () => {
     safeTrackerForStore(mockParams);
     const config = vi.mocked(initializePollingTracker).mock.calls[0][0];

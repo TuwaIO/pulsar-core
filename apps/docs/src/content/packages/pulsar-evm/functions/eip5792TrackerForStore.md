@@ -2,13 +2,13 @@
 
 > **eip5792TrackerForStore**\<`T`\>(`params`): `Promise`\<`void`\>
 
-Defined in: [trackers/eip5792Tracker.ts:196](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L196)
+Defined in: [trackers/eip5792Tracker.ts:205](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/eip5792Tracker.ts#L205)
 
 Tracks an EIP-5792 call batch of the Pulsar store in two stages and writes the results to the store:
 
 1. Wallet: polls the batch status every 2 s, and every minute after 60 consecutive failed attempts (e.g. while no wallet
    is connected, as the batch may be mined by then). When the wallet has executed the batch, writes the transaction
-   `hash`. Only a failed batch marks the transaction `Failed`.
+   `hash`. Only a failed batch marks the transaction `Failed`, with `mightHaveLanded: true` when some of its calls went through.
 2. On-chain: follows the executing transaction with [evmTracker](/packages/pulsar-evm/functions/evmTracker.md) and writes the details, confirmations and the
    final `Success`, `Failed` or `Replaced` status.
 

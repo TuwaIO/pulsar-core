@@ -117,6 +117,38 @@ describe('eip5792Tracker', () => {
       expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', hash: TX_HASH }));
     });
 
+    // By the wallet's word (6xx) or by a receipt, whatever the code: a wallet can call a batch failed, or sent, that is neither
+    test.each([
+      ['600', 'failure', 600, [receipt('success', '0x01'), receipt('reverted')]],
+      ['600 with no receipts', 'failure', 600, undefined],
+      ['another code of its class', 'failure', 612, undefined],
+      ['200 with a call that reverted', 'success', 200, [receipt('success', '0x01'), receipt('reverted')]],
+      ['500 with a call that went through', 'failure', 500, [receipt('success', '0x01'), receipt('reverted')]],
+    ])('says of a batch that some of its calls went through: %s', async (_name, status, statusCode, receipts) => {
+      callsStatus({ status, statusCode, receipts });
+      const { onFailure } = await fetch();
+      expect(onFailure).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          status: 'failed',
+          statusCode,
+          reason: 'Some calls reverted on-chain.',
+          mightHaveLanded: true,
+        }),
+      );
+    });
+
+    test.each([
+      ['400', 'failure', 400, undefined],
+      ['500', 'failure', 500, [receipt('reverted')]],
+      ['500 with no receipts', 'failure', 500, undefined],
+      ['200 with nothing but reverted calls', 'success', 200, [receipt('reverted', '0x01'), receipt('reverted')]],
+    ])('says nothing of the kind when none did: %s', async (_name, status, statusCode, receipts) => {
+      callsStatus({ status, statusCode, receipts });
+      const { onFailure } = await fetch();
+      expect(onFailure).toHaveBeenCalledOnce();
+      expect(onFailure.mock.calls[0][0]).not.toHaveProperty('mightHaveLanded');
+    });
+
     test('keeps the batch pending when status is success with empty or missing receipts', async () => {
       callsStatus({ status: 'success', statusCode: 200, receipts: [] });
       const empty = await fetch();
@@ -249,8 +281,22 @@ describe('eip5792Tracker', () => {
           error: expect.objectContaining({ message: 'The wallet did not send the calls.' }),
         }),
       );
+      expect(vi.mocked(params.updateTxParams).mock.lastCall?.[1]).not.toHaveProperty('mightHaveLanded');
       expect(params.onError).toHaveBeenCalled();
       expect(params.removeTxFromPool).not.toHaveBeenCalled();
+    });
+
+    test('writes that a failed transaction might have landed: for a part of the calls, and with no answer at all', async () => {
+      await eip5792TrackerForStore(params);
+      const polling = vi.mocked(initializePollingTracker).mock.calls[0][0] as unknown as {
+        onFailure: (result?: Eip5792FetchResult) => void;
+      };
+      const landed = expect.objectContaining({ status: TransactionStatus.Failed, mightHaveLanded: true });
+
+      polling.onFailure({ status: 'failed', statusCode: 600, mightHaveLanded: true });
+      expect(params.updateTxParams).toHaveBeenLastCalledWith(BATCH_ID, landed);
+      polling.onFailure();
+      expect(params.updateTxParams).toHaveBeenLastCalledWith(BATCH_ID, landed);
     });
 
     test('does not mark the transaction Success if onSuccess is invoked without a hash', async () => {

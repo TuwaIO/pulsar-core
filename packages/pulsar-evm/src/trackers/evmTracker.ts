@@ -545,7 +545,7 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
  * Time alone never means `Failed`: the transaction stays `pending` until it has a receipt or its nonce is spent, as in a
  * wallet. A reload reads the saved sender and nonce, so a replacement that landed meanwhile is found. A nonce spent by a
  * transaction that cannot be found is `Replaced` with `replacedReason: 'unknown'`. Only a hash that no node has ever shown,
- * with nothing saved to read instead, fails: 24 hours after `localTimestamp`.
+ * with nothing saved to read instead, fails: 24 hours after `localTimestamp`, with `mightHaveLanded: true`.
  *
  * The callbacks receive the transaction with every update written by the tracker (`createTxUpdater` from
  * `@tuwaio/pulsar-core`). A reverted transaction calls `onError` with `Error('Transaction reverted')`. An error thrown
