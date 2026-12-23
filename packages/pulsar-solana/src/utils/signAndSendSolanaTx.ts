@@ -14,6 +14,7 @@ import {
 } from '@solana/kit';
 import type { SolanaClient } from '@tuwaio/orbit-solana';
 
+import { readLimit } from './readLimit';
 import { rememberSolanaTxLifetime } from './solanaTxLifetimes';
 
 /**
@@ -32,7 +33,8 @@ import { rememberSolanaTxLifetime } from './solanaTxLifetimes';
  * fee.
  * @param params.instruction - One instruction or an array of instructions.
  * @returns The transaction signature, base58-encoded.
- * @throws The error of the RPC call or of the signer (for example when the user rejects the transaction).
+ * @throws The error of the RPC call, also when it has no answer in 30 seconds, or of the signer (for example when the user
+ * rejects the transaction).
  *
  * @example
  * ```ts
@@ -49,7 +51,7 @@ export async function signAndSendSolanaTx({
   instruction: Instruction | Instruction[];
 }): Promise<string> {
   // 1. Fetch the latest blockhash to ensure transaction validity.
-  const { value: latestBlockhash } = await client.rpc.getLatestBlockhash().send();
+  const { value: latestBlockhash } = await client.rpc.getLatestBlockhash().send(readLimit());
 
   // 2. Create a version 0 transaction message using @solana/kit pipeline.
   const transactionMessage = pipe(

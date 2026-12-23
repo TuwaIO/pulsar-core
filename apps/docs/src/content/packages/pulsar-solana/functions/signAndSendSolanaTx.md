@@ -2,7 +2,7 @@
 
 > **signAndSendSolanaTx**(`params`): `Promise`\<`string`\>
 
-Defined in: [utils/signAndSendSolanaTx.ts:42](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/utils/signAndSendSolanaTx.ts#L42)
+Defined in: [utils/signAndSendSolanaTx.ts:44](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/utils/signAndSendSolanaTx.ts#L44)
 
 Builds a version 0 transaction with the given instructions, the signer as fee payer and the latest blockhash, then
 has the signer sign and send it. Use it inside an `actionFunction`: the returned signature is the `txKey` the Solana
@@ -46,7 +46,8 @@ The transaction signature, base58-encoded.
 
 ## Throws
 
-The error of the RPC call or of the signer (for example when the user rejects the transaction).
+The error of the RPC call, also when it has no answer in 30 seconds, or of the signer (for example when the user
+rejects the transaction).
 
 ## Example
 

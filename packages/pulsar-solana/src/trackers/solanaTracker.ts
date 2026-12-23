@@ -19,6 +19,7 @@ import {
 } from '@tuwaio/pulsar-core';
 import dayjs from 'dayjs';
 
+import { readLimit } from '../utils/readLimit';
 import { peekSolanaTxLifetime, takeSolanaTxLifetime } from '../utils/solanaTxLifetimes';
 
 /**
@@ -140,7 +141,7 @@ const finalizedChecksWithoutDetails = new WeakMap<object, number>();
  *
  * Every terminal outcome stops polling with `withoutRemoving: true`, so the transaction is never removed.
  * - Errors of `getSignatureStatuses` and `getBlockHeight` are thrown, so the polling tracker retries and gives up after
- *   `maxRetries` consecutive errors.
+ *   `maxRetries` consecutive errors. A read without an answer for 30 seconds is an error too.
  *
  * @param params - The fetcher parameters provided by `initializePollingTracker`.
  * @returns A promise that resolves when the check is done.
@@ -188,7 +189,7 @@ export async function solanaFetcher({
     (
       await rpc
         .getSignatureStatuses([tx.txKey as Signature], searchTransactionHistory ? { searchTransactionHistory } : {})
-        .send()
+        .send(readLimit())
     )?.value?.[0];
   // Every second for a recent transaction it asked more of a node than the status cache can answer anyway
   const recentlySent = dayjs().diff(dayjs.unix(tx.localTimestamp), 'second') < BLOCKHASH_LIFETIME_SECONDS;
@@ -199,7 +200,7 @@ export async function solanaFetcher({
   // check the signature once more (it may have landed in the last valid blocks), then give up for good.
   const lastValidBlockHeight = tx.lastValidBlockHeight ?? peekSolanaTxLifetime(tx.txKey);
   if (!status && lastValidBlockHeight !== undefined) {
-    const blockHeight = await rpc.getBlockHeight({ commitment: 'confirmed' }).send();
+    const blockHeight = await rpc.getBlockHeight({ commitment: 'confirmed' }).send(readLimit());
     if (BigInt(blockHeight) <= BigInt(lastValidBlockHeight) + EXPIRY_MARGIN_BLOCKS) {
       seenStillValid.add(tx);
     } else {
@@ -246,7 +247,7 @@ export async function solanaFetcher({
           encoding: 'json',
           maxSupportedTransactionVersion: 1,
         })
-        .send();
+        .send(readLimit());
       const { meta, transaction } = txDetails || {};
 
       // The details become available shortly after the status: report the status alone until then.

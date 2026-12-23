@@ -2,7 +2,7 @@
 
 > **solanaFetcher**(`params`): `Promise`\<`void`\>
 
-Defined in: [trackers/solanaTracker.ts:164](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/trackers/solanaTracker.ts#L164)
+Defined in: [trackers/solanaTracker.ts:165](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-solana/src/trackers/solanaTracker.ts#L165)
 
 A fetcher for `initializePollingTracker` from `@tuwaio/pulsar-core` that checks a Solana transaction once.
 
@@ -29,7 +29,7 @@ status alone and the details are asked again on the next tick.
 
 Every terminal outcome stops polling with `withoutRemoving: true`, so the transaction is never removed.
 - Errors of `getSignatureStatuses` and `getBlockHeight` are thrown, so the polling tracker retries and gives up after
-  `maxRetries` consecutive errors.
+  `maxRetries` consecutive errors. A read without an answer for 30 seconds is an error too.
 
 ## Parameters
 
