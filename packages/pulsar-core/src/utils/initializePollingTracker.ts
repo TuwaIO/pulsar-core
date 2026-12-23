@@ -142,12 +142,12 @@ const DEFAULT_MAX_RETRIES = 10;
  * Starts polling a transaction in the background and returns immediately. Does nothing if `tx.pending` is `false`.
  *
  * Every `pollingInterval` milliseconds (the first attempt also waits; a function is asked before each wait) it calls
- * `fetcher`. Polling continues until the
- * fetcher calls `stopPolling`. A fetcher that throws counts as a failed attempt; after `maxRetries` consecutive failed
- * attempts the tracker calls `onFailure()` without arguments, logs a warning and stops (which calls
- * `removeTxFromPool`, if configured), or, with `retryForeverEveryMs`, keeps asking at that delay. A successful attempt
- * resets the count. A {@link FinalPollingError} ends it at once. An error thrown by a callback is logged and is not a
- * failed attempt, as the fetcher would then report the same result again on the next tick.
+ * `fetcher`. Polling continues until the fetcher calls `stopPolling`. A fetcher that throws counts as a failed attempt,
+ * logged by the name of its error; after `maxRetries` consecutive failed attempts the tracker calls `onFailure()`
+ * without arguments, logs a warning and stops (which calls `removeTxFromPool`, if configured), or, with
+ * `retryForeverEveryMs`, keeps asking at that delay. A successful attempt resets the count. A {@link FinalPollingError}
+ * ends it at once. An error thrown by a callback is logged and is not a failed attempt, as the fetcher would then report
+ * the same result again on the next tick.
  *
  * Side effects: runs a timer loop until it is stopped; from the outside only `isAbandoned` can end it.
  *
@@ -250,7 +250,9 @@ export function initializePollingTracker<R, T extends Pick<Transaction, 'txKey' 
         // Only consecutive failures count towards `maxRetries`.
         retriesLeft = maxRetries;
       } catch (error) {
-        console.error(`Polling fetcher for txKey ${tx.txKey} threw an error:`, error);
+        // A client of an RPC or of a service quotes the whole request in its errors: the log gets the name only
+        const name = error instanceof Error ? error.name : 'Unknown';
+        console.error(`Polling fetcher for txKey ${tx.txKey} threw an error: ${name}.`);
         if (error instanceof FinalPollingError) {
           fail();
           stopPolling();

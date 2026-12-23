@@ -141,6 +141,21 @@ describe('initializePollingTracker with retryForeverEveryMs', () => {
     expect(onSuccess).toHaveBeenCalledOnce();
   });
 
+  it('logs a failed check by the name of its error alone', async () => {
+    const failed = Object.assign(new Error('HTTP request failed.\n\nURL: https://rpc.example/v2/0123456789abcdef'), {
+      name: 'HttpRequestError',
+    });
+    const fetcher = vi.fn().mockRejectedValueOnce(failed).mockRejectedValue('no answer');
+    initializePollingTracker({ tx, fetcher, onSuccess: vi.fn(), onFailure: vi.fn(), pollingInterval: 1000 });
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['Polling fetcher for txKey 0x1 threw an error: HttpRequestError.'],
+      ['Polling fetcher for txKey 0x1 threw an error: Unknown.'],
+    ]);
+  });
+
   it('a rejecting callback is logged, not left unhandled', async () => {
     const onSuccess = vi.fn().mockRejectedValue(new Error('app bug'));
     const fetcher = vi.fn(async ({ stopPolling, onSuccess: done }) => {
