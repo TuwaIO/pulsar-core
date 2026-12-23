@@ -2,7 +2,7 @@
 
 > **createSafeFetcher**(`options?`): (`__namedParameters`) => `Promise`\<`void`\>
 
-Defined in: [trackers/safeTracker.ts:181](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L181)
+Defined in: [trackers/safeTracker.ts:231](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L231)
 
 Creates a fetcher for `initializePollingTracker` from `@tuwaio/pulsar-core` that checks a Safe multisig transaction once
 through the Safe Transaction Service API of `tx.chainId` (`transactionServiceUrls`, else
@@ -26,7 +26,7 @@ executed in its place. The nonce is remembered for the `tx` object the fetcher i
 
 ### options?
 
-[`SafeTrackerOptions`](/packages/pulsar-evm/type-aliases/SafeTrackerOptions.md) = `{}`
+[`SafeFetcherOptions`](/packages/pulsar-evm/interfaces/SafeFetcherOptions.md) = `{}`
 
 The tracker options.
 
@@ -35,3 +35,7 @@ The tracker options.
 The fetcher. Its promise resolves when the check is done.
 
 (`__namedParameters`) => `Promise`\<`void`\>
+
+## Throws
+
+TypeError when the key has a character a request cannot carry; the error does not repeat the key.

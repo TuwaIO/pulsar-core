@@ -61,8 +61,40 @@ const STORE_RETRY_EVERY_MS = 60_000;
 /** How long one request may take, its body included. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** Asks the service. A request that takes too long throws like a failed one, or a silent service would hold the tracker. */
-const askService = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+/**
+ * Asks the service. A request that takes too long throws like a failed one, or a silent service would hold the tracker.
+ *
+ * @param url - The address to ask.
+ * @param apiKey - The key of Safe to send with it, if any.
+ */
+const askService = (url: string, apiKey?: string): Promise<Response> =>
+  fetch(url, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...(apiKey && { headers: { Authorization: `Bearer ${apiKey}` } }),
+  });
+
+/**
+ * Whether an address is on the service of Safe itself, over an encrypted connection: the only one a key of Safe is sent to.
+ * A path of the same server, which has no host, is not.
+ */
+const isSafesOwn = (url: string): boolean => {
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname } = new URL(url);
+  return protocol === 'https:' && hostname === 'api.safe.global';
+};
+
+/**
+ * The key as a request can carry it, or `undefined` for none. `fetch` quotes a header it cannot send in its error, so a key
+ * with a line break in it, as a copy from a file may have, would stand whole in the log: it is refused here instead.
+ */
+const sendableKey = (apiKey: string | undefined): string | undefined => {
+  const key = apiKey?.trim();
+  if (!key) return undefined;
+  if (!/^[\x21-\x7e]+$/.test(key)) {
+    throw new TypeError('The Safe API key has a character a request cannot carry, such as a line break or a space.');
+  }
+  return key;
+};
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -129,6 +161,22 @@ export type SafeTrackerOptions = {
   transactionServiceUrls?: Record<number, string>;
 };
 
+/**
+ * The options of {@link createSafeFetcher}: those of the tracker, and the API key a server may have.
+ */
+export interface SafeFetcherOptions extends SafeTrackerOptions {
+  /**
+   * Your API key of Safe, for a fetcher that runs on a server: with one Safe answers more requests than the 5,000 in 30 days
+   * it answers one IP address without. It is sent as `Authorization: Bearer` to `https://api.safe.global` alone, never to
+   * another address of `transactionServiceUrls`, and no error or warning repeats it. Once Safe refuses the key (401: one
+   * that expired or was revoked), the fetcher says so with `console.warn` and goes on without it.
+   *
+   * Never give it to code that runs in a page: whatever a page sends, everybody who opens the page can read. The adapter
+   * and {@link safeTrackerForStore} take no key for that reason.
+   */
+  apiKey?: string;
+}
+
 /** A transaction as the service writes it: the second version of its API gives the nonce as text. */
 type SafeTxRecord = Omit<SafeTxStatusResponse, 'nonce'> & { nonce: number | string };
 
@@ -176,16 +224,30 @@ const statusOf = (record: SafeTxRecord): SafeTxStatusResponse => ({ ...record, n
  * @param options.pendingTimeoutMs - How long the transaction may stay unexecuted; `null` waits without a limit.
  * @param options.notFoundGraceMs - How long a 404 is not final.
  * @param options.transactionServiceUrls - The services to ask instead of those of Safe, by chain ID.
+ * @param options.apiKey - Your API key of Safe, on a server only (see {@link SafeFetcherOptions}).
  * @returns The fetcher. Its promise resolves when the check is done.
+ * @throws TypeError when the key has a character a request cannot carry; the error does not repeat the key.
  */
 export const createSafeFetcher = ({
   pendingTimeoutMs = SAFE_DEFAULT_PENDING_TIMEOUT_MS,
   notFoundGraceMs = 0,
   transactionServiceUrls,
-}: SafeTrackerOptions = {}) => {
+  apiKey,
+}: SafeFetcherOptions = {}) => {
   const firstNotFoundAt = new Map<string, number>();
   // By the transaction as it is given to every check, so nothing of one that is followed no more stays here
   const nonces = new WeakMap<object, number>();
+  let key = sendableKey(apiKey);
+
+  const ask = async (url: string): Promise<Response> => {
+    if (!key || !isSafesOwn(url)) return askService(url);
+    const response = await askService(url, key);
+    if (response.status !== 401) return response;
+    // The keys of Safe expire, and it answers without one too: a transaction must not wait for a new key
+    key = undefined;
+    console.warn('[safeFetcher] Safe refused the API key (401). Going on without it, within the limits for no key.');
+    return askService(url);
+  };
 
   return async ({
     tx,
@@ -207,7 +269,7 @@ export const createSafeFetcher = ({
     const askNonce = async (nonce: number): Promise<SafeTxStatusResponse[]> => {
       // Checksummed: the service refuses a lower-case address, so a replaced proposal was never seen
       const safeAddress = isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from;
-      const response = await askService(
+      const response = await ask(
         joinUrlPath(baseUrl, `safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${nonce}`),
       );
       if (!response.ok) {
@@ -225,7 +287,7 @@ export const createSafeFetcher = ({
     // 2. Else ask for the transaction itself: the first time, and when the list leaves it out, as it does a proposal no
     // owner has signed (encode txKey to prevent path/query injection).
     if (!safeStatus && !executedTx) {
-      const primaryTxResponse = await askService(
+      const primaryTxResponse = await ask(
         joinUrlPath(baseUrl, `multisig-transactions/${encodeURIComponent(tx.txKey)}/`),
       );
       if (!primaryTxResponse.ok) {
