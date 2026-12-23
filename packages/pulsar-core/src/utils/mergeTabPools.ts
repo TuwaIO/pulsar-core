@@ -2,7 +2,7 @@
  * @file Merges the pool another tab of the same store has saved into this tab's pool.
  */
 
-import { Transaction, TransactionPool, TransactionStatus } from '../types';
+import { EvmTransaction, Transaction, TransactionPool, TransactionStatus } from '../types';
 import { isFinishedStatus } from './txFinished';
 
 /** A `Failed` can come from a tracker or a server that lost sight of a transaction; these two only from the chain. */
@@ -20,6 +20,23 @@ const fromTheChain = (status?: TransactionStatus) =>
  */
 export const keepsItsResult = (current?: TransactionStatus, next?: TransactionStatus): boolean =>
   isFinishedStatus(current) && !(current === TransactionStatus.Failed && fromTheChain(next));
+
+/**
+ * Whether a final result of another tab or of a server proves nothing about the transaction: a `Failed` may be a time limit of
+ * its own, and a `Replaced` with no reason, or `unknown`, that it could not find what spent the nonce. A tracker that runs here
+ * answers from the chain, and nothing would follow the reason it finds once the record is closed.
+ *
+ * @internal
+ * @param tx - The transaction as the other side has it.
+ * @returns `true` when the result must close neither a tracked transaction nor replace a final one.
+ */
+export const provesNothing = (tx: Transaction): boolean => {
+  const { status, replacedReason } = tx as EvmTransaction;
+  return (
+    status === TransactionStatus.Failed ||
+    (status === TransactionStatus.Replaced && (!replacedReason || replacedReason === 'unknown'))
+  );
+};
 
 /**
  * Merges the saved pool of another tab into this tab's pool, by transaction. Every change saves the whole pool, so the
@@ -62,13 +79,7 @@ export function mergeTabPools<T extends Transaction>(
       changed = true;
     } else if (isFinishedStatus(theirs.status) && !keepsItsResult(ours.status, theirs.status)) {
       if (ours.status === theirs.status) continue;
-      const replacedReason = (theirs as { replacedReason?: unknown }).replacedReason;
-      // Treat both missing and 'unknown' replacement reasons as unproved so another tab whose RPC could not locate
-      // the spender cannot stop a healthy tracker in this tab or overwrite a finished local Failed status.
-      const provesNothing =
-        theirs.status === TransactionStatus.Failed ||
-        (theirs.status === TransactionStatus.Replaced && (!replacedReason || replacedReason === 'unknown'));
-      if (provesNothing && (isTracked?.(key) || isFinishedStatus(ours.status))) continue;
+      if (provesNothing(theirs) && (isTracked?.(key) || isFinishedStatus(ours.status))) continue;
       pool[key] =
         ours.isTrackedModalOpen === theirs.isTrackedModalOpen
           ? theirs

@@ -84,8 +84,8 @@ A promise that resolves when all trackers have started.
 Merges transactions from a remote backend into the pool (cross-device sync). Invalid transactions are skipped
 with a warning. Pending remote transactions that are not in the pool are added and tracked. Local pending
 transactions that are terminal remotely take the remote result and are marked not pending, and a tracker running on
-them stops. While a tracker runs, a remote `Failed`, or a remote `Replaced` with no `replacedReason`, is ignored: it may
-be a server's time limit, and the chain answers through the tracker. A remote speed-up adds the new record.
+them stops. While a tracker runs, a remote `Failed`, or a remote `Replaced` with no `replacedReason` or with `unknown`, is
+ignored: it may be a server's time limit, and the chain answers through the tracker. A remote speed-up adds the new record.
 
 #### Parameters
 

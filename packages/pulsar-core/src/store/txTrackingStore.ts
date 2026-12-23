@@ -20,7 +20,7 @@ import {
   TransactionStatus,
   TransactionTracker,
 } from '../types';
-import { keepsItsResult, mergeTabPools } from '../utils/mergeTabPools';
+import { keepsItsResult, mergeTabPools, provesNothing } from '../utils/mergeTabPools';
 import { normalizeRemoteTx } from '../utils/normalizeRemoteTx';
 import { DEFAULT_RETENTION_DAYS, evictedTransactionKeys, expiredTransactionKeys } from '../utils/transactionRetention';
 import { validateInitialTransactionParams, validateTransaction } from '../utils/transactionValidation';
@@ -414,13 +414,12 @@ export function createPulsarStore<T extends Transaction>({
                     ? localTx.pending
                     : localTx?.status !== remoteTx.status && !keepsItsResult(localTx?.status, remoteTx.status);
                 if (localTx && correctable && isFinishedStatus(remoteTx.status)) {
-                  // A server's Failed can be its own time limit, and its Replaced with no/unknown reason does not prove
-                  // what spent the nonce (when a speed-up decides whether a new record follows). While this page's tracker runs, the chain answers.
-                  const remoteReason = (remoteTx as unknown as EvmTransaction).replacedReason;
-                  const provesNothing =
-                    remoteTx.status === TransactionStatus.Failed ||
-                    (remoteTx.status === TransactionStatus.Replaced && (!remoteReason || remoteReason === 'unknown'));
-                  if (provesNothing && (trackedTxKeys.has(remoteTx.txKey) || isFinishedStatus(localTx.status))) return;
+                  // While this page's tracker runs, the chain answers: a speed-up also decides whether a new record follows
+                  if (
+                    provesNothing(remoteTx) &&
+                    (trackedTxKeys.has(remoteTx.txKey) || isFinishedStatus(localTx.status))
+                  )
+                    return;
                   finishedTxKeys.push(remoteTx.txKey);
                   localTx.status = remoteTx.status;
                   localTx.pending = false;

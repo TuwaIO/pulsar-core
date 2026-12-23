@@ -175,6 +175,28 @@ describe('createTxInMemoryStore: what the local tracker knows and a server does 
   const make = (pool: Record<string, Transaction>) =>
     createTxInMemoryStore<Transaction>({ localTransactionsPool: pool as never });
 
+  /** A store that holds `local`, and whose server answers with `remote`. */
+  const withHistoryRow = (local: unknown, remote: object) =>
+    createTxInMemoryStore<Transaction>({
+      localTransactionsPool: { [key]: local } as never,
+      getHistory: async () =>
+        ({
+          docs: [
+            {
+              ...remote,
+              adapter: 'evm',
+              tracker: 'ethereum',
+              chainId: 1,
+              from: '0x1',
+              type: 'T',
+              localTimestamp: 1,
+            },
+          ],
+          page: 1,
+          hasNextPage: false,
+        }) as never,
+    });
+
   it('lets the chain correct a Failed from a server', () => {
     const store = make({ [key]: withStatus(TransactionStatus.Failed, { error: { message: 'Timed out' } }) });
 
@@ -182,6 +204,17 @@ describe('createTxInMemoryStore: what the local tracker knows and a server does 
 
     const tx = store.getState().transactionsPool[key];
     expect(tx.status).toBe(TransactionStatus.Success);
+    expect(tx.error).toBeUndefined();
+  });
+
+  it("takes what this page's tracker found over a Failed from a server, a reason it does not know too", () => {
+    const store = make({ [key]: withStatus(TransactionStatus.Failed, { error: { message: 'Timed out' } }) });
+
+    const spent = withStatus(TransactionStatus.Replaced, { replacedReason: 'unknown' });
+    store.getState().syncWithLocalPool({ [key]: spent } as never);
+
+    const tx = store.getState().transactionsPool[key];
+    expect(tx.status).toBe(TransactionStatus.Replaced);
     expect(tx.error).toBeUndefined();
   });
 
@@ -204,30 +237,35 @@ describe('createTxInMemoryStore: what the local tracker knows and a server does 
   it.each([
     ['a Failed', TransactionStatus.Failed, {}],
     ['a Replaced with no reason', TransactionStatus.Replaced, { replacedTxHash: '0xnew' }],
+    ['a Replaced whose reason it does not know', TransactionStatus.Replaced, { replacedReason: 'unknown' }],
   ])('does not put %s from a server over a pending copy', async (_name, status, fields) => {
-    const store = createTxInMemoryStore<Transaction>({
-      localTransactionsPool: { [key]: pending } as never,
-      getHistory: async () =>
-        ({
-          docs: [
-            {
-              ...withStatus(status, fields),
-              adapter: 'evm',
-              tracker: 'ethereum',
-              chainId: 1,
-              from: '0x1',
-              type: 'T',
-              localTimestamp: 1,
-            },
-          ],
-          page: 1,
-          hasNextPage: false,
-        }) as never,
-    });
+    const store = withHistoryRow(pending, withStatus(status, fields));
 
     await store.getState().fetchInitial('0x1');
 
     expect(store.getState().transactionsPool[key].pending).toBe(true);
+
+    // The row then learns what the tracker of this page finds, with the hash to follow
+    const spedUp = withStatus(TransactionStatus.Replaced, { replacedReason: 'repriced', replacedTxHash: '0xnew' });
+    store.getState().syncWithLocalPool({ [key]: spedUp } as never);
+    expect(store.getState().transactionsPool[key]).toMatchObject({
+      replacedReason: 'repriced',
+      replacedTxHash: '0xnew',
+    });
+  });
+
+  it.each([
+    ['no reason', undefined],
+    ['a reason it does not know', 'unknown'],
+  ])('does not put a Replaced with %s from a server over a revert this page has seen', async (_name, reason) => {
+    const store = withHistoryRow(
+      withStatus(TransactionStatus.Failed),
+      withStatus(TransactionStatus.Replaced, { replacedReason: reason }),
+    );
+
+    await store.getState().fetchInitial('0x1');
+
+    expect(store.getState().transactionsPool[key].status).toBe(TransactionStatus.Failed);
   });
 
   describe('removeTxFromPool', () => {
