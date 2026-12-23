@@ -74,7 +74,7 @@
     "zustand": "5.x.x"
   },
   "devDependencies": {
-    "@tuwaio/orbit-core": "1.0.0-feat-payments-alpha.2.ec683c3",
+    "@tuwaio/orbit-core": "1.0.0-feat-payments-alpha.5.dfed68e",
     "dayjs": "^1.11.23",
     "immer": "^11.2.15",
     "tsup": "^9.0.0",
