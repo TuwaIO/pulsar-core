@@ -121,7 +121,7 @@ In the store, return the batch ID from `actionFunction` and pass `tracker: Trans
 
 ## Safe Multisig: Polling Fetcher
 
-Safe is tracked by polling an API. Pass its fetcher to `initializePollingTracker` from `@tuwaio/pulsar-core`, which calls it every 5 s by default (or on the schedule of a `pollingInterval` function) and gives up after 10 consecutive failed requests (it then calls `onFailure()` without arguments), or, with `retryForeverEveryMs`, keeps asking at that delay.
+Safe is tracked by polling an API. Pass its fetcher to `initializePollingTracker` from `@tuwaio/pulsar-core`, which calls it every 5 s by default (or on the schedule of a `pollingInterval` function) and gives up after 10 consecutive failed requests (it then calls `onFailure()` without arguments), or, with `retryForeverEveryMs`, keeps asking at that delay (at `pollingInterval` where that is longer).
 
 The Safe tracker is also available as `@tuwaio/pulsar-evm/safe`, an entry that loads neither `@wagmi/core` nor `@tuwaio/orbit-evm`: install `@tuwaio/pulsar-evm`, `@tuwaio/pulsar-core`, `@tuwaio/orbit-core`, `viem` and `dayjs`, and an app built on `viem` alone can track Safe transactions.
 
@@ -134,7 +134,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
   initializePollingTracker({
     tx: { txKey: safeTxHash, chainId, from: safeAddress, pending: true },
     fetcher: createSafeFetcher({ pendingTimeoutMs: null }),
-    pollingInterval: safePollingInterval, // every 5 s for the first hour, then every 30 s
+    pollingInterval: safePollingInterval, // every 5 s at first, every 5 minutes after a day
     onIntervalTick: (status) =>
       console.log(`Confirmed by ${status.confirmations?.length ?? 0} of ${status.confirmationsRequired} owners`),
     onSuccess: (status) => console.log('Executed in', status.transactionHash),

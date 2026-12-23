@@ -88,6 +88,25 @@ describe('initializePollingTracker with retryForeverEveryMs', () => {
     expect(onFailure).toHaveBeenCalledOnce();
   });
 
+  // A schedule slows down to spare the service: refused, it would be asked five times as often as when it answers
+  it('does not ask a service that fails more often than one that answers', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error('429'));
+
+    initializePollingTracker({
+      tx: { txKey: 'task-slow', pending: true },
+      fetcher,
+      onSuccess: vi.fn(),
+      onFailure: vi.fn(),
+      pollingInterval: 300_000,
+      maxRetries: 2,
+      retryForeverEveryMs: 60_000,
+    });
+
+    await vi.advanceTimersByTimeAsync(5 * 300_000);
+
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  });
+
   it('a final error ends tracking at once, also with retryForeverEveryMs', async () => {
     const onFailure = vi.fn();
     const fetcher = vi.fn().mockRejectedValue(new FinalPollingError('This chain has no such service.'));

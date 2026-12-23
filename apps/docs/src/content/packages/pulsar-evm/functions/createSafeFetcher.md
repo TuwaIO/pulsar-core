@@ -2,14 +2,15 @@
 
 > **createSafeFetcher**(`options?`): (`__namedParameters`) => `Promise`\<`void`\>
 
-Defined in: [trackers/safeTracker.ts:173](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L173)
+Defined in: [trackers/safeTracker.ts:181](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L181)
 
 Creates a fetcher for `initializePollingTracker` from `@tuwaio/pulsar-core` that checks a Safe multisig transaction once
 through the Safe Transaction Service API of `tx.chainId` (`transactionServiceUrls`, else
 [SafeTransactionServiceUrls](/packages/pulsar-evm/variables/SafeTransactionServiceUrls.md)). `tx.txKey` is the `safeTxHash` and `tx.from` the Safe address.
 
-Requests: `GET <service>/multisig-transactions/<safeTxHash>/`, and while it is not executed,
-`GET <service>/safes/<from>/multisig-transactions/?nonce=<nonce>`.
+Requests: `GET <service>/multisig-transactions/<safeTxHash>/` in the first check, which gives the nonce, and
+`GET <service>/safes/<from>/multisig-transactions/?nonce=<nonce>` in every check, which holds the transaction and one
+executed in its place. The nonce is remembered for the `tx` object the fetcher is given: pass the same one each time.
 
 - Executed: calls `onSuccess` or `onFailure` (by `isSuccessful`) and stops polling, keeping the transaction.
 - Another transaction with the same nonce was executed: calls `onReplaced` with it and stops polling, keeping the

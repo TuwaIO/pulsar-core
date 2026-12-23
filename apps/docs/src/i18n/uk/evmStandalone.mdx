@@ -121,7 +121,7 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 
 ## Мультипідпис Safe: фетчер з опитуванням [#safe-multisig-polling-fetcher]
 
-Safe відстежується опитуванням API. Передайте його фетчер у `initializePollingTracker` з `@tuwaio/pulsar-core`, який за замовчуванням викликає його кожні 5 с (або за розкладом функції `pollingInterval`) і припиняє спроби після 10 невдалих запитів поспіль (тоді він викликає `onFailure()` без аргументів), або, з `retryForeverEveryMs`, продовжує запитувати з цією затримкою.
+Safe відстежується опитуванням API. Передайте його фетчер у `initializePollingTracker` з `@tuwaio/pulsar-core`, який за замовчуванням викликає його кожні 5 с (або за розкладом функції `pollingInterval`) і припиняє спроби після 10 невдалих запитів поспіль (тоді він викликає `onFailure()` без аргументів), або, з `retryForeverEveryMs`, продовжує запитувати з цією затримкою (або за `pollingInterval`, якщо він довший).
 
 Трекер Safe також доступний як `@tuwaio/pulsar-evm/safe` — точка входу, яка не завантажує ні `@wagmi/core`, ні `@tuwaio/orbit-evm`: встановіть `@tuwaio/pulsar-evm`, `@tuwaio/pulsar-core`, `@tuwaio/orbit-core`, `viem` і `dayjs`, і застосунок, побудований лише на `viem`, зможе відстежувати транзакції Safe.
 
@@ -134,7 +134,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
   initializePollingTracker({
     tx: { txKey: safeTxHash, chainId, from: safeAddress, pending: true },
     fetcher: createSafeFetcher({ pendingTimeoutMs: null }),
-    pollingInterval: safePollingInterval, // every 5 s for the first hour, then every 30 s
+    pollingInterval: safePollingInterval, // every 5 s at first, every 5 minutes after a day
     onIntervalTick: (status) =>
       console.log(`Confirmed by ${status.confirmations?.length ?? 0} of ${status.confirmationsRequired} owners`),
     onSuccess: (status) => console.log('Executed in', status.transactionHash),

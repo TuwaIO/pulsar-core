@@ -2,7 +2,7 @@
 
 > **createAbandonCheck**(`isTxTracked`, `txKey`): (() => `boolean`) \| `undefined`
 
-Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:129](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L129)
+Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:130](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L130)
 
 The stop check of a store tracker: `true` once the store stopped tracking a transaction it was tracking. A tracker
 started by hand on a transaction the store never tracked (`isTxTracked` says no from the start) goes on as before.

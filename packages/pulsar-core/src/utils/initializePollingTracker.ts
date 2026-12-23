@@ -98,7 +98,8 @@ export type PollingTrackerConfig<R, T extends Pick<Transaction, 'txKey' | 'pendi
   maxRetries?: number;
   /**
    * With a delay here, `maxRetries` consecutive failed attempts no longer end tracking: the tracker keeps asking at this
-   * delay, in milliseconds, until an attempt succeeds. Not being able to ask says nothing about the transaction, so use
+   * delay, in milliseconds, until an attempt succeeds, or at `pollingInterval` where that is longer: a service that refuses
+   * is not asked more often than one that answers. Not being able to ask says nothing about the transaction, so use
    * it where a person would otherwise be told that a transaction failed because a service was down.
    */
   retryForeverEveryMs?: number;
@@ -229,7 +230,7 @@ export function initializePollingTracker<R, T extends Pick<Transaction, 'txKey' 
   const pollingLoop = async () => {
     while (isPolling && (retriesLeft > 0 || retryForeverEveryMs !== undefined)) {
       try {
-        const delay = retriesLeft > 0 ? nextDelay() : (retryForeverEveryMs as number);
+        const delay = retriesLeft > 0 ? nextDelay() : Math.max(nextDelay(), retryForeverEveryMs as number);
         await new Promise((resolve) => setTimeout(resolve, delay));
         if (!isPolling) break;
         if (isAbandoned?.()) {

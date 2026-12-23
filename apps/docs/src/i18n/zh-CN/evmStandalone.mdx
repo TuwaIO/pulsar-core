@@ -121,7 +121,7 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 
 ## Safe 多签：轮询获取器 [#safe-multisig-polling-fetcher]
 
-Safe 通过轮询 API 进行追踪。将其获取器 (fetcher) 传给 `@tuwaio/pulsar-core` 的 `initializePollingTracker`，它默认每 5 秒调用一次获取器（或按 `pollingInterval` 函数给出的间隔），连续 10 次请求失败后放弃（此时会不带参数调用 `onFailure()`），或者在设置 `retryForeverEveryMs` 时按该间隔继续询问。
+Safe 通过轮询 API 进行追踪。将其获取器 (fetcher) 传给 `@tuwaio/pulsar-core` 的 `initializePollingTracker`，它默认每 5 秒调用一次获取器（或按 `pollingInterval` 函数给出的间隔），连续 10 次请求失败后放弃（此时会不带参数调用 `onFailure()`），或者在设置 `retryForeverEveryMs` 时按该间隔继续询问（若 `pollingInterval` 更长，则按后者）。
 
 Safe 追踪器也可以通过 `@tuwaio/pulsar-evm/safe` 使用，该入口既不加载 `@wagmi/core` 也不加载 `@tuwaio/orbit-evm`：安装 `@tuwaio/pulsar-evm`、`@tuwaio/pulsar-core`、`@tuwaio/orbit-core`、`viem` 与 `dayjs` 后，仅基于 `viem` 构建的应用也能追踪 Safe 交易。
 
@@ -134,7 +134,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
   initializePollingTracker({
     tx: { txKey: safeTxHash, chainId, from: safeAddress, pending: true },
     fetcher: createSafeFetcher({ pendingTimeoutMs: null }),
-    pollingInterval: safePollingInterval, // every 5 s for the first hour, then every 30 s
+    pollingInterval: safePollingInterval, // every 5 s at first, every 5 minutes after a day
     onIntervalTick: (status) =>
       console.log(`Confirmed by ${status.confirmations?.length ?? 0} of ${status.confirmationsRequired} owners`),
     onSuccess: (status) => console.log('Executed in', status.transactionHash),

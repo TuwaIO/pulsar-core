@@ -64,16 +64,23 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /** Asks the service. A request that takes too long throws like a failed one, or a silent service would hold the tracker. */
 const askService = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 /**
- * The polling schedule of the Safe tracker: every 5 s during the first hour of tracking, then every 30 s, since
- * collecting the signatures of several owners can take days.
+ * The polling schedule of the Safe tracker: every 5 s for 5 minutes, every 30 s until an hour has passed, every 2 minutes
+ * until a day has, then every 5 minutes. Collecting the signatures of several owners can take days, and without an API key
+ * Safe answers 5,000 requests in 30 days to one IP address, for all networks together: a transaction that waits for a whole
+ * day takes about 860 of them.
  *
- * @param elapsedMs - Milliseconds since tracking started.
+ * @param elapsedMs - Milliseconds since tracking started, or since something last happened to the transaction.
  * @returns The delay before the next check, in milliseconds.
  */
-export const safePollingInterval = (elapsedMs: number): number => (elapsedMs < HOUR_MS ? 5000 : 30000);
+export const safePollingInterval = (elapsedMs: number): number => {
+  if (elapsedMs < 5 * MINUTE_MS) return 5000;
+  if (elapsedMs < HOUR_MS) return 30_000;
+  return elapsedMs < 24 * HOUR_MS ? 2 * MINUTE_MS : 5 * MINUTE_MS;
+};
 
 /**
  * Describes a duration in whole days, hours or minutes for the error of a stale transaction.
@@ -85,7 +92,7 @@ function describeDuration(ms: number): string {
   const units: [number, string][] = [
     [24 * HOUR_MS, 'day'],
     [HOUR_MS, 'hour'],
-    [60 * 1000, 'minute'],
+    [MINUTE_MS, 'minute'],
   ];
   for (const [unitMs, unit] of units) {
     if (ms >= unitMs && ms % unitMs === 0) {
@@ -151,8 +158,9 @@ const statusOf = (record: SafeTxRecord): SafeTxStatusResponse => ({ ...record, n
  * through the Safe Transaction Service API of `tx.chainId` (`transactionServiceUrls`, else
  * {@link SafeTransactionServiceUrls}). `tx.txKey` is the `safeTxHash` and `tx.from` the Safe address.
  *
- * Requests: `GET <service>/multisig-transactions/<safeTxHash>/`, and while it is not executed,
- * `GET <service>/safes/<from>/multisig-transactions/?nonce=<nonce>`.
+ * Requests: `GET <service>/multisig-transactions/<safeTxHash>/` in the first check, which gives the nonce, and
+ * `GET <service>/safes/<from>/multisig-transactions/?nonce=<nonce>` in every check, which holds the transaction and one
+ * executed in its place. The nonce is remembered for the `tx` object the fetcher is given: pass the same one each time.
  *
  * - Executed: calls `onSuccess` or `onFailure` (by `isSuccessful`) and stops polling, keeping the transaction.
  * - Another transaction with the same nonce was executed: calls `onReplaced` with it and stops polling, keeping the
@@ -176,6 +184,8 @@ export const createSafeFetcher = ({
   transactionServiceUrls,
 }: SafeTrackerOptions = {}) => {
   const firstNotFoundAt = new Map<string, number>();
+  // By the transaction as it is given to every check, so nothing of one that is followed no more stays here
+  const nonces = new WeakMap<object, number>();
 
   return async ({
     tx,
@@ -192,34 +202,61 @@ export const createSafeFetcher = ({
       throw new FinalPollingError(`Safe Transaction Service URL not found for chainId: ${tx.chainId}`);
     }
 
-    // 1. Fetch the status of the primary transaction (encode txKey to prevent path/query injection).
-    const primaryTxResponse = await askService(
-      joinUrlPath(baseUrl, `multisig-transactions/${encodeURIComponent(tx.txKey)}/`),
-    );
-    if (!primaryTxResponse.ok) {
-      // Treat 404 as a terminal failure (the service does not know the transaction).
-      if (primaryTxResponse.status === 404) {
-        if (notFoundGraceMs > 0) {
-          const firstAt = firstNotFoundAt.get(tx.txKey) ?? Date.now();
-          firstNotFoundAt.set(tx.txKey, firstAt);
-          if (Date.now() - firstAt < notFoundGraceMs) {
-            throw new Error(`The Safe Transaction Service does not know ${tx.txKey} yet.`);
-          }
-          firstNotFoundAt.delete(tx.txKey);
-        }
-        onFailure();
-        stopPolling({ withoutRemoving: true });
-        return;
+    const isOurs = (t: SafeTxStatusResponse) => t.safeTxHash.toLowerCase() === tx.txKey.toLowerCase();
+    const wasExecutedInstead = (t: SafeTxStatusResponse) => t.isExecuted && !isOurs(t);
+    const askNonce = async (nonce: number): Promise<SafeTxStatusResponse[]> => {
+      // Checksummed: the service refuses a lower-case address, so a replaced proposal was never seen
+      const safeAddress = isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from;
+      const response = await askService(
+        joinUrlPath(baseUrl, `safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${nonce}`),
+      );
+      if (!response.ok) {
+        throw new Error(`Safe API (nonce check) responded with status: ${response.status}`);
       }
-      throw new Error(`Safe API responded with status: ${primaryTxResponse.status}`);
-    }
-    // Known now: a later 404 is judged on its own, not against an indexing delay from days ago
-    firstNotFoundAt.delete(tx.txKey);
-    const safeStatus = statusOf((await primaryTxResponse.json()) as SafeTxRecord);
-    onIntervalTick?.(safeStatus);
+      return ((await response.json()) as SafeTxSameNonceResponse).results.map(statusOf);
+    };
 
-    // 2. Check if the primary transaction itself has been executed.
-    if (safeStatus.isExecuted) {
+    // 1. Once the nonce is known, its transactions say everything in one request: ours, and one executed in its place.
+    const knownNonce = nonces.get(tx);
+    const sameNonceTxs = knownNonce === undefined ? undefined : await askNonce(knownNonce);
+    let safeStatus = sameNonceTxs?.find(isOurs);
+    let executedTx = sameNonceTxs?.find(wasExecutedInstead);
+
+    // 2. Else ask for the transaction itself: the first time, and when the list leaves it out, as it does a proposal no
+    // owner has signed (encode txKey to prevent path/query injection).
+    if (!safeStatus && !executedTx) {
+      const primaryTxResponse = await askService(
+        joinUrlPath(baseUrl, `multisig-transactions/${encodeURIComponent(tx.txKey)}/`),
+      );
+      if (!primaryTxResponse.ok) {
+        // Treat 404 as a terminal failure (the service does not know the transaction).
+        if (primaryTxResponse.status === 404) {
+          if (notFoundGraceMs > 0) {
+            const firstAt = firstNotFoundAt.get(tx.txKey) ?? Date.now();
+            firstNotFoundAt.set(tx.txKey, firstAt);
+            if (Date.now() - firstAt < notFoundGraceMs) {
+              throw new Error(`The Safe Transaction Service does not know ${tx.txKey} yet.`);
+            }
+            firstNotFoundAt.delete(tx.txKey);
+          }
+          onFailure();
+          stopPolling({ withoutRemoving: true });
+          return;
+        }
+        throw new Error(`Safe API responded with status: ${primaryTxResponse.status}`);
+      }
+      safeStatus = statusOf((await primaryTxResponse.json()) as SafeTxRecord);
+      nonces.set(tx, safeStatus.nonce);
+    }
+
+    if (safeStatus) {
+      // Known now: a later 404 is judged on its own, not against an indexing delay from days ago
+      firstNotFoundAt.delete(tx.txKey);
+      onIntervalTick?.(safeStatus);
+    }
+
+    // 3. Check if the primary transaction itself has been executed.
+    if (safeStatus?.isExecuted) {
       if (safeStatus.isSuccessful === true) {
         // Keep polling until the Safe Transaction Service indexes the executing on-chain transaction hash.
         if (!safeStatus.transactionHash) {
@@ -236,34 +273,19 @@ export const createSafeFetcher = ({
       return;
     }
 
-    // 3. If still pending, check for replacements.
-    // This is necessary because another transaction with the same nonce might have been executed.
-    const safeAddress = isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from;
-    const nonceTxsResponse = await askService(
-      // Checksummed: the service answers nothing for a lower-case address, so a replaced proposal was never seen
-      joinUrlPath(
-        baseUrl,
-        `safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${encodeURIComponent(String(safeStatus.nonce))}`,
-      ),
-    );
-    if (!nonceTxsResponse.ok) {
-      throw new Error(`Safe API (nonce check) responded with status: ${nonceTxsResponse.status}`);
+    // 4. Check for replacements: another transaction with the same nonce might have been executed. Ours is no such one: it
+    // can be executed between the two requests of the first check, and the next check reads that.
+    if (safeStatus && !sameNonceTxs) {
+      executedTx = (await askNonce(safeStatus.nonce)).find(wasExecutedInstead);
     }
-    const sameNonceTxs = (await nonceTxsResponse.json()) as SafeTxSameNonceResponse;
-    // Not our own: it can be executed between the two requests, and the next tick reads that from the first one
-    const executedTx = sameNonceTxs.results.find(
-      (t) => t.isExecuted && t.safeTxHash.toLowerCase() !== tx.txKey.toLowerCase(),
-    );
-
     if (executedTx) {
-      // If an executed transaction exists and it's not ours, our transaction was replaced.
-      onReplaced?.(statusOf(executedTx));
+      onReplaced?.(executedTx);
       stopPolling({ withoutRemoving: true });
       return;
     }
 
-    // 4. Safeguard: give up on transactions still pending `pendingTimeoutMs` after they were proposed.
-    if (pendingTimeoutMs !== null && dayjs().diff(dayjs(safeStatus.submissionDate)) >= pendingTimeoutMs) {
+    // 5. Safeguard: give up on transactions still pending `pendingTimeoutMs` after they were proposed.
+    if (safeStatus && pendingTimeoutMs !== null && dayjs().diff(dayjs(safeStatus.submissionDate)) >= pendingTimeoutMs) {
       onFailure(safeStatus);
       stopPolling({ withoutRemoving: true });
     }
@@ -281,13 +303,13 @@ export const safeFetcher = createSafeFetcher();
 
 /**
  * Tracks a Safe multisig transaction of the Pulsar store with {@link createSafeFetcher} ({@link safePollingInterval}:
- * the first look 5 s away; then by its age, every 5 s for the first hour, then every 30 s) and writes the results to the
+ * the first look 5 s away; then by the time since it was sent or since another owner signed it) and writes the results to the
  * store: while it waits, the owner confirmations collected (`confirmations`) and the Safe threshold
  * (`requiredConfirmations`) and the executed transaction `hash`; then `Success`, `Failed` or `Replaced` (with the
  * `safeTxHash` of the executed transaction as `replacedTxHash`) and the execution date as `finishedTimestamp`.
  *
- * A service that cannot be reached says nothing about the Safe: after 10 consecutive failed attempts it keeps asking every
- * minute. Tracking gives up on a 404 that lasts 10 minutes, or when the transaction is still pending `pendingTimeoutMs`
+ * A service that cannot be reached says nothing about the Safe: after 10 consecutive failed attempts it keeps asking, every
+ * minute at most. Tracking gives up on a 404 that lasts 10 minutes, or when the transaction is still pending `pendingTimeoutMs`
  * after it was proposed (no limit by default); the transaction is then marked `Failed` with an error that says why and
  * `mightHaveLanded: true`, as the owners can still execute it, and it stays in the pool.
  *
@@ -337,14 +359,16 @@ export function safeTrackerForStore<T extends Transaction>({
   }
 
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
+  // The owner who collects the last signature executes the transaction next, and looks at this page for the result
+  let lastChangeAt = Number(tx.localTimestamp) * 1000;
+  let signatures = tx.confirmations ?? undefined;
 
   return initializePollingTracker<SafeTxStatusResponse, T>({
     tx,
     fetcher: createSafeFetcher({ pendingTimeoutMs, notFoundGraceMs, transactionServiceUrls }),
-    // By the age of the transaction: each page load put a days-old one back on the 5-second schedule. Only the first look
-    // stays 5 seconds away: coming back to a page must not wait out the slow schedule
-    pollingInterval: (elapsedMs) =>
-      safePollingInterval(elapsedMs < 1000 ? 0 : Date.now() - Number(tx.localTimestamp) * 1000),
+    // By the last change of the transaction: each page load put a days-old one back on the 5-second schedule. Only the first
+    // look stays 5 seconds away: coming back to a page must not wait out the slow schedule
+    pollingInterval: (elapsedMs) => safePollingInterval(elapsedMs < 1000 ? 0 : Date.now() - lastChangeAt),
     retryForeverEveryMs: STORE_RETRY_EVERY_MS,
     isAbandoned: createAbandonCheck(isTxTracked, tx.txKey),
     // `removeTxFromPool` is not passed: failed transactions stay in the pool as `Failed`.
@@ -362,10 +386,13 @@ export function safeTrackerForStore<T extends Transaction>({
       }
     },
     onIntervalTick: (response) => {
+      const collected = response.confirmations?.length ?? 0;
+      if (signatures !== undefined && collected !== signatures) lastChangeAt = Date.now();
+      signatures = collected;
       // Only update fields that might change while pending: the signatures collected so far and the threshold.
       updateTx({
         hash: response.transactionHash ?? undefined,
-        confirmations: response.confirmations?.length ?? 0,
+        confirmations: collected,
         requiredConfirmations: response.confirmationsRequired,
       });
     },
