@@ -45,6 +45,12 @@ Releases `txKey` from the store's tracked set if a tracker exits early without s
 How long a Safe transaction may stay unexecuted before the Safe tracker gives up (see `SafeTrackerOptions`); `null`
 waits without a limit, the default, as collecting the signatures of several owners can take days.
 
+### safeTransactionServiceUrls?
+
+> `optional` **safeTransactionServiceUrls?**: `Record`\<`number`, `string`\>
+
+The Safe Transaction Service to ask instead of that of Safe, by chain ID (see `SafeTrackerOptions`).
+
 ### tracker
 
 > **tracker**: [`TransactionTracker`](/packages/pulsar-core/enumerations/TransactionTracker.md)

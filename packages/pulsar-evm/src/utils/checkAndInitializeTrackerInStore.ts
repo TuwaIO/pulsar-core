@@ -38,6 +38,8 @@ export type InitializeTrackerParams<T extends Transaction> = Pick<
      * waits without a limit, the default, as collecting the signatures of several owners can take days.
      */
     safePendingTimeoutMs?: number | null;
+    /** The Safe Transaction Service to ask instead of that of Safe, by chain ID (see `SafeTrackerOptions`). */
+    safeTransactionServiceUrls?: Record<number, string>;
     /** Releases `txKey` from the store's tracked set if a tracker exits early without starting. */
     releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
@@ -74,6 +76,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
   onError,
   onReplaced,
   safePendingTimeoutMs,
+  safeTransactionServiceUrls,
   ...rest
 }: InitializeTrackerParams<T>): Promise<void> {
   switch (tracker) {
@@ -98,6 +101,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
         onError,
         onReplaced,
         pendingTimeoutMs: safePendingTimeoutMs,
+        transactionServiceUrls: safeTransactionServiceUrls,
         ...rest,
       });
 

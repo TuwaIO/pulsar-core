@@ -2,11 +2,11 @@
 
 > **createSafeFetcher**(`options?`): (`__namedParameters`) => `Promise`\<`void`\>
 
-Defined in: [trackers/safeTracker.ts:153](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L153)
+Defined in: [trackers/safeTracker.ts:173](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/safeTracker.ts#L173)
 
 Creates a fetcher for `initializePollingTracker` from `@tuwaio/pulsar-core` that checks a Safe multisig transaction once
-through the Safe Transaction Service API of `tx.chainId` ([SafeTransactionServiceUrls](/packages/pulsar-evm/variables/SafeTransactionServiceUrls.md)). `tx.txKey` is the
-`safeTxHash` and `tx.from` the Safe address.
+through the Safe Transaction Service API of `tx.chainId` (`transactionServiceUrls`, else
+[SafeTransactionServiceUrls](/packages/pulsar-evm/variables/SafeTransactionServiceUrls.md)). `tx.txKey` is the `safeTxHash` and `tx.from` the Safe address.
 
 Requests: `GET <service>/multisig-transactions/<safeTxHash>/`, and while it is not executed,
 `GET <service>/safes/<from>/multisig-transactions/?nonce=<nonce>`.

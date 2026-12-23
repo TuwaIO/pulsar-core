@@ -145,7 +145,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
 }
 ```
 
-- **Safe:** фетчер звертається до Safe Transaction Service мережі (підтримувані мережі перелічено в `SafeTransactionServiceUrls`) і передає кожну перевірку в `onIntervalTick` разом із зібраними підтвердженнями власників (`confirmations`) і порогом (`confirmationsRequired`). Відповідь 404 викликає `onFailure()` без відповіді й зупиняє відстеження. Транзакція, що все ще очікує через `pendingTimeoutMs` після того, як її запропонували (один день для `safeFetcher` і за замовчуванням), викликає `onFailure` зі своїм статусом і зупиняє відстеження; `createSafeFetcher({ pendingTimeoutMs: null })` чекає без обмеження.
+- **Safe:** фетчер звертається до Safe Transaction Service мережі (підтримувані мережі перелічено в `SafeTransactionServiceUrls`; `transactionServiceUrls` задає для мережі вашу власну адресу, наприклад сервера, який додає ваш API-ключ Safe) і передає кожну перевірку в `onIntervalTick` разом із зібраними підтвердженнями власників (`confirmations`) і порогом (`confirmationsRequired`). Відповідь 404 викликає `onFailure()` без відповіді й зупиняє відстеження. Транзакція, що все ще очікує через `pendingTimeoutMs` після того, як її запропонували (один день для `safeFetcher` і за замовчуванням), викликає `onFailure` зі своїм статусом і зупиняє відстеження; `createSafeFetcher({ pendingTimeoutMs: null })` чекає без обмеження.
 
 Ці фетчери зупиняються з `withoutRemoving: true`, тому `removeTxFromPool`, переданий у `initializePollingTracker`, викликається лише тоді, коли опитування припиняється: після `maxRetries` помилок поспіль або через `FinalPollingError`.
 

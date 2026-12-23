@@ -3,7 +3,7 @@
  * `safeTxHash`.
  */
 
-import { normalizeError, OrbitAdapter, toEvmChainId } from '@tuwaio/orbit-core';
+import { joinUrlPath, normalizeError, OrbitAdapter, toEvmChainId } from '@tuwaio/orbit-core';
 import {
   createAbandonCheck,
   createTxUpdater,
@@ -113,24 +113,43 @@ export type SafeTrackerOptions = {
    * {@link safeTrackerForStore}, as a new proposal is indexed with a delay.
    */
   notFoundGraceMs?: number;
+  /**
+   * The base URL of the Safe Transaction Service API by chain ID, its `/api/v2` (or `/api/v1`) included, for the networks
+   * that should not use {@link SafeTransactionServiceUrls}: your own server, which adds your Safe API key and passes the
+   * request on, or a service you host, also on a network Safe does not serve. Never put a key into a page: everybody who
+   * opens the page can read it.
+   */
+  transactionServiceUrls?: Record<number, string>;
 };
+
+/** A transaction as the service writes it: the second version of its API gives the nonce as text. */
+type SafeTxRecord = Omit<SafeTxStatusResponse, 'nonce'> & { nonce: number | string };
 
 /**
  * The response of the Safe Transaction Service when listing the transactions of a nonce.
  */
 type SafeTxSameNonceResponse = {
   count: number;
-  results: SafeTxStatusResponse[];
+  results: SafeTxRecord[];
 };
 
 // =================================================================================================
 // 2. FETCHER IMPLEMENTATION
 // =================================================================================================
 
+/** The service to ask about a chain: the URL of the app for it, else that of Safe. */
+const serviceUrlOf = (
+  chainId: number | undefined,
+  { transactionServiceUrls }: Pick<SafeTrackerOptions, 'transactionServiceUrls'>,
+): string | undefined =>
+  chainId === undefined ? undefined : transactionServiceUrls?.[chainId] || SafeTransactionServiceUrls[chainId];
+
+const statusOf = (record: SafeTxRecord): SafeTxStatusResponse => ({ ...record, nonce: Number(record.nonce) });
+
 /**
  * Creates a fetcher for `initializePollingTracker` from `@tuwaio/pulsar-core` that checks a Safe multisig transaction once
- * through the Safe Transaction Service API of `tx.chainId` ({@link SafeTransactionServiceUrls}). `tx.txKey` is the
- * `safeTxHash` and `tx.from` the Safe address.
+ * through the Safe Transaction Service API of `tx.chainId` (`transactionServiceUrls`, else
+ * {@link SafeTransactionServiceUrls}). `tx.txKey` is the `safeTxHash` and `tx.from` the Safe address.
  *
  * Requests: `GET <service>/multisig-transactions/<safeTxHash>/`, and while it is not executed,
  * `GET <service>/safes/<from>/multisig-transactions/?nonce=<nonce>`.
@@ -148,11 +167,13 @@ type SafeTxSameNonceResponse = {
  * @param options - The tracker options.
  * @param options.pendingTimeoutMs - How long the transaction may stay unexecuted; `null` waits without a limit.
  * @param options.notFoundGraceMs - How long a 404 is not final.
+ * @param options.transactionServiceUrls - The services to ask instead of those of Safe, by chain ID.
  * @returns The fetcher. Its promise resolves when the check is done.
  */
 export const createSafeFetcher = ({
   pendingTimeoutMs = SAFE_DEFAULT_PENDING_TIMEOUT_MS,
   notFoundGraceMs = 0,
+  transactionServiceUrls,
 }: SafeTrackerOptions = {}) => {
   const firstNotFoundAt = new Map<string, number>();
 
@@ -165,15 +186,16 @@ export const createSafeFetcher = ({
     onIntervalTick,
   }: PollingFetcherParams<SafeTxStatusResponse, Pick<Transaction, 'txKey' | 'chainId' | 'from'>>): Promise<void> => {
     // Normalize numeric, decimal-string, and CAIP-2 chain IDs (e.g. "eip155:1") before Safe service lookup.
-    const chainId = toEvmChainId(tx.chainId);
-    const baseUrl = chainId === undefined ? undefined : SafeTransactionServiceUrls[chainId];
+    const baseUrl = serviceUrlOf(toEvmChainId(tx.chainId), { transactionServiceUrls });
     if (!baseUrl) {
       // No later check can change this, unlike a service that is down: it must not poll forever
       throw new FinalPollingError(`Safe Transaction Service URL not found for chainId: ${tx.chainId}`);
     }
 
     // 1. Fetch the status of the primary transaction (encode txKey to prevent path/query injection).
-    const primaryTxResponse = await askService(`${baseUrl}/multisig-transactions/${encodeURIComponent(tx.txKey)}/`);
+    const primaryTxResponse = await askService(
+      joinUrlPath(baseUrl, `multisig-transactions/${encodeURIComponent(tx.txKey)}/`),
+    );
     if (!primaryTxResponse.ok) {
       // Treat 404 as a terminal failure (the service does not know the transaction).
       if (primaryTxResponse.status === 404) {
@@ -193,7 +215,7 @@ export const createSafeFetcher = ({
     }
     // Known now: a later 404 is judged on its own, not against an indexing delay from days ago
     firstNotFoundAt.delete(tx.txKey);
-    const safeStatus = (await primaryTxResponse.json()) as SafeTxStatusResponse;
+    const safeStatus = statusOf((await primaryTxResponse.json()) as SafeTxRecord);
     onIntervalTick?.(safeStatus);
 
     // 2. Check if the primary transaction itself has been executed.
@@ -219,7 +241,10 @@ export const createSafeFetcher = ({
     const safeAddress = isAddress(tx.from as Address) ? getAddress(tx.from as Address) : tx.from;
     const nonceTxsResponse = await askService(
       // Checksummed: the service answers nothing for a lower-case address, so a replaced proposal was never seen
-      `${baseUrl}/safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${encodeURIComponent(String(safeStatus.nonce))}`,
+      joinUrlPath(
+        baseUrl,
+        `safes/${encodeURIComponent(safeAddress)}/multisig-transactions/?nonce=${encodeURIComponent(String(safeStatus.nonce))}`,
+      ),
     );
     if (!nonceTxsResponse.ok) {
       throw new Error(`Safe API (nonce check) responded with status: ${nonceTxsResponse.status}`);
@@ -232,7 +257,7 @@ export const createSafeFetcher = ({
 
     if (executedTx) {
       // If an executed transaction exists and it's not ours, our transaction was replaced.
-      onReplaced?.(executedTx);
+      onReplaced?.(statusOf(executedTx));
       stopPolling({ withoutRemoving: true });
       return;
     }
@@ -280,6 +305,8 @@ export const safeFetcher = createSafeFetcher();
  * @param params.onReplaced - Called when another transaction with the same nonce was executed.
  * @param params.pendingTimeoutMs - How long the transaction may stay unexecuted (see {@link SafeTrackerOptions}).
  * @param params.notFoundGraceMs - How long a 404 is not final (see {@link SafeTrackerOptions}).
+ * @param params.transactionServiceUrls - The services to ask instead of those of Safe, by chain ID (see
+ * {@link SafeTrackerOptions}).
  * @param params.isTxTracked - `isTxTracked` of the store: the tracker stops when it says no.
  */
 export function safeTrackerForStore<T extends Transaction>({
@@ -291,6 +318,7 @@ export function safeTrackerForStore<T extends Transaction>({
   onReplaced,
   pendingTimeoutMs = null,
   notFoundGraceMs = STORE_NOT_FOUND_GRACE_MS,
+  transactionServiceUrls,
   isTxTracked,
   releaseTrackedTx,
 }: Pick<ITxTrackingStore<T>, 'updateTxParams' | 'removeTxFromPool' | 'transactionsPool'> &
@@ -299,9 +327,8 @@ export function safeTrackerForStore<T extends Transaction>({
     releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T> &
   SafeTrackerOptions) {
-  const chainId = toEvmChainId(tx.chainId);
-  if (chainId === undefined || !SafeTransactionServiceUrls[chainId]) {
-    // A chain not listed in SafeTransactionServiceUrls is a tracker coverage limitation, not a failed execution:
+  if (!serviceUrlOf(toEvmChainId(tx.chainId), { transactionServiceUrls })) {
+    // A chain without a service to ask is a tracker coverage limitation, not a failed execution:
     // keep the transaction pending instead of failing via FinalPollingError, and release trackedTxKeys so remote
     // sync or another tab can still resolve it.
     console.warn(`[safeTracker] Chain ${tx.chainId} has no Safe Transaction Service URL: ${tx.txKey} stays pending.`);
@@ -313,7 +340,7 @@ export function safeTrackerForStore<T extends Transaction>({
 
   return initializePollingTracker<SafeTxStatusResponse, T>({
     tx,
-    fetcher: createSafeFetcher({ pendingTimeoutMs, notFoundGraceMs }),
+    fetcher: createSafeFetcher({ pendingTimeoutMs, notFoundGraceMs, transactionServiceUrls }),
     // By the age of the transaction: each page load put a days-old one back on the 5-second schedule. Only the first look
     // stays 5 seconds away: coming back to a page must not wait out the slow schedule
     pollingInterval: (elapsedMs) =>

@@ -183,7 +183,7 @@ describe('safeTrackerForStore', () => {
 
     safeTrackerForStore({
       ...mockParams,
-      tx: { ...mockTx, chainId: 84532 },
+      tx: { ...mockTx, chainId: 999_999 },
       releaseTrackedTx,
     });
 
@@ -252,7 +252,7 @@ describe('safeFetcher', () => {
 
       expect(pollingCallbacks.onSuccess).toHaveBeenCalledWith(primaryResponse);
       expect(fetch).toHaveBeenCalledWith(
-        `https://safe-transaction-mainnet.safe.global/api/v1/multisig-transactions/${mockTxKey}/`,
+        `https://api.safe.global/tx-service/eth/api/v2/multisig-transactions/${mockTxKey}/`,
         expect.anything(),
       );
     },
@@ -306,7 +306,7 @@ describe('safeFetcher', () => {
     await safeFetcher({ tx: { ...mockTx, txKey: trickyKey }, ...pollingCallbacks });
 
     expect(fetch).toHaveBeenCalledWith(
-      `https://safe-transaction-mainnet.safe.global/api/v1/multisig-transactions/${encodeURIComponent(trickyKey)}/`,
+      `https://api.safe.global/tx-service/eth/api/v2/multisig-transactions/${encodeURIComponent(trickyKey)}/`,
       expect.anything(),
     );
   });

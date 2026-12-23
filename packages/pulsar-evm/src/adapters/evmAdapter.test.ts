@@ -188,3 +188,49 @@ describe('pulsarEvmAdapter unconfigured-chain tracking release', () => {
     },
   );
 });
+
+describe('pulsarEvmAdapter and the service of Safe', () => {
+  // The option of the adapter is what a transaction followed again after a reload has: nothing else reaches its tracker
+  test('asks the URL given to the adapter, through the real store', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetched = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+    vi.stubGlobal('fetch', fetched);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const saved = new Map<string, string>();
+      const store = createPulsarStore<EvmTransaction>({
+        name: 'evm-safe-service',
+        adapter: pulsarEvmAdapter<EvmTransaction>({} as Config, [mainnet], {
+          safeTransactionServiceUrls: { 999_999: 'https://safe.example/api/v2' },
+        }),
+        storage: createJSONStorage(() => ({
+          getItem: (key) => saved.get(key) ?? null,
+          setItem: (key, value) => void saved.set(key, value),
+          removeItem: (key) => void saved.delete(key),
+        })),
+      });
+      const txKey = `0x${'e'.repeat(64)}`;
+
+      await store.getState().addTxToPool({
+        txKey,
+        chainId: 999_999,
+        from: '0x0000000000000000000000000000000000000001',
+        type: 'SWAP',
+        connectorType: 'evm:safe',
+        tracker: TransactionTracker.Safe,
+        pending: true,
+        adapter: OrbitAdapter.EVM,
+        localTimestamp: Math.floor(Date.now() / 1000),
+      });
+      await store.getState().initializeTransactionsPool();
+      expect(store.getState().isTxTracked(txKey)).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(String(fetched.mock.calls[0]?.[0])).toBe(`https://safe.example/api/v2/multisig-transactions/${txKey}/`);
+    } finally {
+      logged.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});

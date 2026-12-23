@@ -40,6 +40,9 @@ import { speedUpTxAction } from '../utils/speedUpTxAction';
  * @param options.safePendingTimeoutMs - How long a Safe transaction may stay unexecuted, from when it was proposed,
  * before the Safe tracker marks it `Failed`; `null`, the default, waits without a limit. As part of the adapter it also
  * applies to trackers restarted after a page reload.
+ * @param options.safeTransactionServiceUrls - The base URL of the Safe Transaction Service API by chain ID, for the networks
+ * that should not ask Safe's own (`SafeTransactionServiceUrls`): your server, which adds your Safe API key and passes the
+ * request on, or a service you host. Never put the key into the page.
  * @returns The EVM adapter.
  * @throws `Error` when `config` is not provided.
  *
@@ -58,7 +61,7 @@ import { speedUpTxAction } from '../utils/speedUpTxAction';
 export function pulsarEvmAdapter<T extends Transaction>(
   config: Config,
   appChains: readonly [Chain, ...Chain[]],
-  options: { safePendingTimeoutMs?: number | null } = {},
+  options: { safePendingTimeoutMs?: number | null; safeTransactionServiceUrls?: Record<number, string> } = {},
 ): TxAdapter<T> {
   if (!config) {
     throw new Error('EVM adapter requires a wagmi config object.');
@@ -85,6 +88,7 @@ export function pulsarEvmAdapter<T extends Transaction>(
         tx,
         config,
         safePendingTimeoutMs: options.safePendingTimeoutMs,
+        safeTransactionServiceUrls: options.safeTransactionServiceUrls,
         ...rest,
       }),
 
