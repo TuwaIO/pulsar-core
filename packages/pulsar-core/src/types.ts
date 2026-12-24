@@ -596,7 +596,7 @@ export type UpdatableTransactionFields = Partial<
 export interface IInitializeTxTrackingStore<T extends Transaction> {
   /** Every tracked transaction, indexed by `txKey`. Persisted to `localStorage` by `createPulsarStore`. */
   transactionsPool: TransactionPool<T>;
-  /** The `txKey` of the transaction added last. */
+  /** The `txKey` of the transaction added last. `createPulsarStore` restores it only while the pool has the transaction. */
   lastAddedTxKey?: string;
   /**
    * The transaction `executeTxAction` is processing, before it is added to the pool. Not persisted by

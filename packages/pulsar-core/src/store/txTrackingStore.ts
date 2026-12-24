@@ -46,6 +46,10 @@ function withoutFailingSaves<S>(storage: PersistStorage<S> | undefined): Persist
   };
 }
 
+/** The key of the transaction added last, while the pool has it: past its term, the record takes its key along. */
+const lastKeyIn = (pool: object, lastAddedTxKey?: string) =>
+  lastAddedTxKey && lastAddedTxKey in pool ? lastAddedTxKey : undefined;
+
 /**
  * Creates the Pulsar transaction store: a vanilla Zustand store (use it from any framework, or bind it to React with
  * `createBoundedUseStore`) that runs transactions through chain adapters and tracks them in the background.
@@ -54,7 +58,8 @@ function withoutFailingSaves<S>(storage: PersistStorage<S> | undefined): Persist
  * `localStorage`, on every change: `transactionsPool`, `lastAddedTxKey` and `unsyncedTxKeys`. A finished transaction
  * is kept for `retentionDays` (30 by default) and at most `maxTransactions` are kept. `initialTx` is neither
  * saved nor restored (pass your own `partialize` and `merge` to change that). In the browser the saved state is
- * restored synchronously when the store is created. Where
+ * restored synchronously when the store is created, and saved again at once when the restore left something out, such as
+ * a finished transaction past its term: it goes from the storage too. Where
  * `localStorage` is not available (server rendering), nothing is read or written and Zustand logs a warning on
  * updates. Creating the store starts no tracker: call `initializeTransactionsPool` on the client. Later, a storage event
  * starts trackers for the pending transactions of another tab, which means RPC requests from this tab too.
@@ -73,8 +78,8 @@ function withoutFailingSaves<S>(storage: PersistStorage<S> | undefined): Persist
  * `@tuwaio/pulsar-evm` or `pulsarSolanaAdapter` from `@tuwaio/pulsar-solana`.
  * @param params.maxTransactions - Maximum number of transactions in the pool. Defaults to 50.
  * @param params.retentionDays - Days a finished transaction stays in the pool, from its `finishedTimestamp`: expired
- *   ones are dropped when the saved state is restored and when a transaction is added. `null` keeps them without a
- *   term. Defaults to 30.
+ *   ones are dropped, from the storage too, when the saved state is restored and when a transaction is added. `null`
+ *   keeps them without a term. Defaults to 30.
  * @param params.onRemoteCreate - Remote sync callback (see `SyncCallbacks`).
  * @param params.beforeTxProcess - Global preflight callback (see `BeforeTxProcess`).
  * @param params.abortOnTxError - Whether a `beforeTxProcess` error aborts the transaction. Defaults to `true`.
@@ -298,6 +303,9 @@ export function createPulsarStore<T extends Transaction>({
     deliverResult(tx);
     txFinished.notify(tx);
   };
+
+  // Whether the storage still holds something the last restore left out of the pool
+  let leftOut = false;
 
   const store = createStore<ITxTrackingStore<T>>()(
     persist(
@@ -657,11 +665,28 @@ export function createPulsarStore<T extends Transaction>({
             delete transactionsPool[key];
             if (unsyncedTxKeys) delete unsyncedTxKeys[key];
           }
-          return { ...merged, transactionsPool, unsyncedTxKeys };
+          const lastAddedTxKey = lastKeyIn(transactionsPool, merged.lastAddedTxKey);
+          leftOut =
+            lastAddedTxKey !== merged.lastAddedTxKey ||
+            Object.entries(merged.transactionsPool ?? {}).some(([key, tx]) => transactionsPool[key] !== tx);
+          return { ...merged, transactionsPool, unsyncedTxKeys, lastAddedTxKey };
         },
       },
     ),
   );
+
+  // A page that is only opened changes nothing, so what the restore left out would lie in the storage until the next
+  // transaction. Saved once, right after it was read: nothing another tab has written is lost. A server opens no page
+  if (typeof window !== 'undefined') {
+    const saveTheRest = () => {
+      if (!leftOut) return;
+      leftOut = false;
+      (store as StoreApi<ITxTrackingStore<T>>).setState({});
+    };
+    saveTheRest();
+    // A storage that answers later, or an app that restores the state itself. Without a storage there is no `persist`
+    store.persist?.onFinishHydration(saveTheRest);
+  }
 
   // Every change saves the whole pool, so a tab with an old copy would overwrite what another tab has written. Merged by
   // transaction, not rehydrated: see `mergeTabPools`. A function, as a `window` stubbed or in another runtime may lack it.
@@ -695,7 +720,10 @@ export function createPulsarStore<T extends Transaction>({
       for (const key of evicted) delete kept[key];
       const pool = expired.length + evicted.length > 0 ? kept : merged.pool;
       if (pool !== state.transactionsPool)
-        (store as StoreApi<ITxTrackingStore<T>>).setState({ transactionsPool: pool });
+        (store as StoreApi<ITxTrackingStore<T>>).setState({
+          transactionsPool: pool,
+          lastAddedTxKey: lastKeyIn(pool, state.lastAddedTxKey),
+        });
       // Finished first: a speed-up hands its callbacks on, and the new record among `added` must start with them
       for (const txKey of finished) if (pool[txKey]) finishedElsewhere(pool[txKey]);
       // The tab that sent it may close: this one must then be able to finish it
