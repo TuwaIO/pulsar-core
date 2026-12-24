@@ -111,7 +111,7 @@ The transaction `executeTxAction` is processing, before it is added to the pool.
 
 Defined in: [packages/pulsar-core/src/types.ts:600](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L600)
 
-The `txKey` of the transaction added last.
+The `txKey` of the transaction added last. `createPulsarStore` restores it only while the pool has the transaction.
 
 ***
 

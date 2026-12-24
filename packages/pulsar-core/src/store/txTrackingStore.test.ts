@@ -478,6 +478,148 @@ describe('retention of finished transactions', () => {
 
     expect(Object.keys(store.getState().transactionsPool).sort()).toEqual(['0xnew', 'pending']);
   });
+
+  // Dropped from memory alone, one past its term lay in the storage until the next save, and a page that is only opened
+  // changes nothing
+  describe('in the storage of a browser', () => {
+    let listeners: ((event: { key: string | null }) => void)[];
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      listeners = [];
+      vi.stubGlobal('window', {
+        addEventListener: (type: string, listener: (event: { key: string | null }) => void) => {
+          if (type === 'storage') listeners.push(listener);
+        },
+      });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    const open = (storage: StateStorage) =>
+      createStore({ name: 'retention', storage: createJSONStorage(() => storage) });
+    const holding = (state: object) => {
+      const storage = createMemoryStorage();
+      storage.setItem('retention', JSON.stringify({ state, version: 0 }));
+      return storage;
+    };
+    const savedIn = (storage: StateStorage) => storage.getItem('retention') as string;
+    const poolIn = (storage: StateStorage) =>
+      (JSON.parse(savedIn(storage)) as { state: { transactionsPool: Record<string, EvmTransaction> } }).state
+        .transactionsPool;
+
+    it('leaves with its term once a page is opened', async () => {
+      const storage = createMemoryStorage();
+      const page = open(storage);
+      await page.getState().addTxToPool(createTransaction({ txKey: '0xpaid', localTimestamp: now }));
+      page.getState().updateTxParams('0xpaid', {
+        status: TransactionStatus.Success,
+        pending: false,
+        finishedTimestamp: now,
+      });
+      const written = savedIn(storage);
+      expect(written).toContain('0xpaid');
+
+      vi.setSystemTime((now + 29 * day) * 1000);
+      open(storage);
+      expect(savedIn(storage)).toBe(written);
+
+      vi.setSystemTime((now + 31 * day) * 1000);
+      open(storage);
+      // Its key as the one added last goes with it
+      expect(savedIn(storage)).not.toContain('0xpaid');
+    });
+
+    it('takes nothing else along, and is written once', () => {
+      const storage = holding({
+        transactionsPool: pool,
+        lastAddedTxKey: 'recent',
+        unsyncedTxKeys: { old: true, pending: true },
+      });
+      const setItem = vi.fn(storage.setItem);
+      open({ ...storage, setItem });
+      expect(JSON.parse(savedIn(storage))).toEqual({
+        state: {
+          transactionsPool: { recent: pool.recent, pending: pool.pending },
+          lastAddedTxKey: 'recent',
+          unsyncedTxKeys: { pending: true },
+        },
+        version: 0,
+      });
+      expect(setItem).toHaveBeenCalledOnce();
+      open({ ...storage, setItem });
+      expect(setItem).toHaveBeenCalledOnce();
+    });
+
+    it('leaves what another tab has written, and that tab does not bring it back', async () => {
+      const storage = holding({
+        transactionsPool: { recent: pool.recent, pending: pool.pending },
+        lastAddedTxKey: 'recent',
+      });
+      const there = open(storage);
+      vi.setSystemTime((now + 2 * day) * 1000);
+      there.getState().updateTxParams('pending', { nonce: 7 });
+      expect(Object.keys(poolIn(storage))).toEqual(['recent', 'pending']);
+
+      open(storage);
+      expect(poolIn(storage)).toEqual({ pending: { ...pool.pending, nonce: 7 } });
+
+      listeners[0]({ key: 'retention' });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(Object.keys(there.getState().transactionsPool)).toEqual(['pending']);
+      expect(Object.keys(poolIn(storage))).toEqual(['pending']);
+      expect(savedIn(storage)).not.toContain('recent');
+    });
+
+    it('takes its key along where the record went before', () => {
+      const storage = holding({ transactionsPool: { pending: pool.pending }, lastAddedTxKey: 'old' });
+      open(storage);
+      expect(savedIn(storage)).not.toContain('old');
+      expect(poolIn(storage)).toEqual({ pending: pool.pending });
+    });
+
+    it('leaves a storage that answers later too', async () => {
+      const storage = holding({ transactionsPool: pool });
+      createStore({
+        name: 'retention',
+        storage: createJSONStorage(() => ({
+          getItem: async (name) => storage.getItem(name),
+          setItem: async (name, value) => storage.setItem(name, value),
+          removeItem: async (name) => storage.removeItem(name),
+        })),
+      });
+      await vi.waitFor(() => expect(Object.keys(poolIn(storage)).sort()).toEqual(['pending', 'recent']));
+    });
+
+    it('takes the endpoint and the key an older version saved with a record', () => {
+      const storage = holding({
+        transactionsPool: { pending: { ...pool.pending, rpcUrl: 'https://rpc/key', gelatoApiKey: 'secret' } },
+      });
+      open(storage);
+      expect(poolIn(storage)).toEqual({ pending: pool.pending });
+    });
+
+    it('opens a page whose browser closes its storage', () => {
+      vi.stubGlobal('localStorage', undefined);
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        get: () => {
+          throw new Error('The storage is closed');
+        },
+      });
+      expect(() => createPulsarStore<EvmTransaction>({ name: 'retention', adapter: createAdapter() })).not.toThrow();
+    });
+  });
+
+  it('is written by no server, which opens no page', () => {
+    const storage = createMemoryStorage();
+    const written = JSON.stringify({ state: { transactionsPool: pool }, version: 0 });
+    storage.setItem('retention', written);
+    const store = createStore({ name: 'retention', storage: createJSONStorage(() => storage) });
+    expect(Object.keys(store.getState().transactionsPool).sort()).toEqual(['pending', 'recent']);
+    expect(storage.getItem('retention')).toBe(written);
+  });
 });
 
 describe('txTrackingStore onTxFinished', () => {
@@ -1230,9 +1372,13 @@ describe('a transaction a person stopped tracking', () => {
     here.getState().removeTxFromPool(KEY);
     there.getState().updateTxParams(KEY, { nonce: 5 });
 
+    expect(state.getItem(NAME)).toContain(KEY);
+
     const after = openPage();
 
     expect(after.getState().transactionsPool[KEY]).toBeUndefined();
+    // Nor does the copy stay in the storage
+    expect(state.getItem(NAME)).not.toContain(KEY);
   });
 
   it('another tab lets go of it as well', async () => {
