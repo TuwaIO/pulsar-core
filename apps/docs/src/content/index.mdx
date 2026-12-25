@@ -17,12 +17,12 @@
 
 TUWA is built in stages. Each stage builds on the ones below it:
 
-| Stage                          | Projects                                                                                                                  | Role                                                     |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| **1 — Core Auth & Primitives** | [SIWX](https://siwx.docs.tuwa.io/), [Orbit Utils](https://orbit.docs.tuwa.io/)                                            | CAIP-122 authentication and multi-chain primitives       |
-| **2 — State & Connection**     | [Satellite Connect](https://satellite.docs.tuwa.io/), **Pulsar**                                                          | Wallet connection state machine and transaction tracking |
-| **3 — Backend & Sync**         | [Quasar Cloud](https://docs.tuwa.io/quasar) or self-hosted [Quasar Community](https://github.com/TuwaIO/quasar-community) | Transaction indexing and cross-device sync               |
-| **4 — User Interface**         | [Nova UI Kit](https://stories.tuwa.io/)                                                                                   | React design system and components                       |
+| Stage                          | Projects                                                                                                                       | Role                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| **1 — Core Auth & Primitives** | [SIWX](https://siwx.docs.tuwa.io/), [Orbit Utils](https://orbit.docs.tuwa.io/)                                                 | CAIP-122 authentication and multi-chain primitives       |
+| **2 — State & Connection**     | [Satellite Connect](https://satellite.docs.tuwa.io/), **Pulsar**                                                               | Wallet connection state machine and transaction tracking |
+| **3 — Backend & Sync**         | [TUWA Quasar Cloud](https://docs.tuwa.io/quasar) or self-hosted [Quasar Community](https://github.com/TuwaIO/quasar-community) | Transaction indexing and cross-device sync               |
+| **4 — User Interface**         | [Nova UI Kit](https://stories.tuwa.io/)                                                                                        | React design system and components                       |
 
 Pulsar builds on Orbit Utils (chain helpers, RPC and bundler clients). Nova Transactions renders its state as modals and toasts, and Quasar can index and sync its transactions across devices; both are optional. The adapters read the wallet connection that Satellite Connect saves, but you can use Pulsar with any wagmi or Wallet Standard setup.
 
