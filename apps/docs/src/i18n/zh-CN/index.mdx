@@ -17,12 +17,12 @@
 
 TUWA 按阶段构建，每个阶段都建立在之前的阶段之上：
 
-| 阶段                       | 项目                                                                                                                  | 作用                        |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| **1 — 核心认证与底层原语** | [SIWX](https://siwx.docs.tuwa.io/)、[Orbit Utils](https://orbit.docs.tuwa.io/)                                        | CAIP-122 身份认证与多链原语 |
-| **2 — 状态机与连接层**     | [Satellite Connect](https://satellite.docs.tuwa.io/)、**Pulsar**                                                      | 钱包连接状态机与交易追踪    |
-| **3 — 服务端与状态同步**   | [Quasar Cloud](https://docs.tuwa.io/quasar) 或自部署的 [Quasar Community](https://github.com/TuwaIO/quasar-community) | 交易索引与跨设备同步        |
-| **4 — 用户界面组件**       | [Nova UI Kit](https://stories.tuwa.io/)                                                                               | React 设计系统与组件        |
+| 阶段                       | 项目                                                                                                                       | 作用                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| **1 — 核心认证与底层原语** | [SIWX](https://siwx.docs.tuwa.io/)、[Orbit Utils](https://orbit.docs.tuwa.io/)                                             | CAIP-122 身份认证与多链原语 |
+| **2 — 状态机与连接层**     | [Satellite Connect](https://satellite.docs.tuwa.io/)、**Pulsar**                                                           | 钱包连接状态机与交易追踪    |
+| **3 — 服务端与状态同步**   | [TUWA Quasar Cloud](https://docs.tuwa.io/quasar) 或自部署的 [Quasar Community](https://github.com/TuwaIO/quasar-community) | 交易索引与跨设备同步        |
+| **4 — 用户界面组件**       | [Nova UI Kit](https://stories.tuwa.io/)                                                                                    | React 设计系统与组件        |
 
 Pulsar 构建于 Orbit Utils 之上（链辅助函数、RPC 与 Bundler 客户端）。Nova Transactions 将它的状态渲染为模态框与弹窗提示 (Toast)，Quasar 可以索引它的交易并在设备之间同步；两者都是可选的。适配器会读取 Satellite Connect 保存的钱包连接，但您也可以在任何 wagmi 或 Wallet Standard 环境中使用 Pulsar。
 
