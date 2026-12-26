@@ -40,4 +40,4 @@ The store configuration.
 
 `StoreApi`\<[`ITxInMemoryStore`](/packages/pulsar-core/type-aliases/ITxInMemoryStore.md)\<`T`\>\>
 
-A vanilla Zustand store; bind it to React with `createBoundedUseStore`.
+A vanilla Zustand store; bind it to React with `createBoundedUseStore` of `@tuwaio/pulsar-react`.

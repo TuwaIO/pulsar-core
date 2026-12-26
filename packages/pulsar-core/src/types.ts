@@ -4,7 +4,7 @@
  */
 
 import { BaseAdapter, OrbitAdapter, OrbitGenericAdapter, TuwaErrorState } from '@tuwaio/orbit-core';
-import { StoreApi } from 'zustand';
+import { StoreApi } from 'zustand/vanilla';
 
 /**
  * A Zustand slice creator: receives the store's `set` and `get` and returns the slice state and actions.

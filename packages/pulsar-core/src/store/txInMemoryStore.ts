@@ -145,7 +145,7 @@ const mergeTransactionIntoPool = <T extends Transaction>(
  * @param params.getHistory - Loads one page of the remote history. A `null` result stops loading without changing the
  * pool; a thrown error sets `isError`.
  * @param params.onHistoryFetched - Called in a microtask with the valid transactions of every loaded page.
- * @returns A vanilla Zustand store; bind it to React with `createBoundedUseStore`.
+ * @returns A vanilla Zustand store; bind it to React with `createBoundedUseStore` of `@tuwaio/pulsar-react`.
  */
 export function createTxInMemoryStore<T extends Transaction>({
   localTransactionsPool,
