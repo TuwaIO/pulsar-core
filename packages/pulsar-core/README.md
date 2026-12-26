@@ -25,6 +25,9 @@
 
 ```bash
 pnpm add @tuwaio/pulsar-core @tuwaio/orbit-core zustand immer dayjs
+
+# The EVM adapter, which the examples below use
+pnpm add @tuwaio/pulsar-evm @tuwaio/orbit-evm @wagmi/core viem
 ```
 
 > [!IMPORTANT]
