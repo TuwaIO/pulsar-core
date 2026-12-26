@@ -2,10 +2,11 @@
 
 > **createPulsarStore**\<`T`\>(`params`): `WithPersist`\<`StoreApi`\<[`ITxTrackingStore`](/packages/pulsar-core/type-aliases/ITxTrackingStore.md)\<`T`\>\>, [`ITxTrackingStore`](/packages/pulsar-core/type-aliases/ITxTrackingStore.md)\<`T`\>\>
 
-Defined in: [packages/pulsar-core/src/store/txTrackingStore.ts:102](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/store/txTrackingStore.ts#L102)
+Defined in: [packages/pulsar-core/src/store/txTrackingStore.ts:103](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/store/txTrackingStore.ts#L103)
 
 Creates the Pulsar transaction store: a vanilla Zustand store (use it from any framework, or bind it to React with
-`createBoundedUseStore`) that runs transactions through chain adapters and tracks them in the background.
+`createBoundedUseStore` of `@tuwaio/pulsar-react`) that runs transactions through chain adapters and tracks them in the
+background.
 
 Side effects: the state is saved with Zustand's `persist` middleware under the key `name`, by default in
 `localStorage`, on every change: `transactionsPool`, `lastAddedTxKey` and `unsyncedTxKeys`. A finished transaction

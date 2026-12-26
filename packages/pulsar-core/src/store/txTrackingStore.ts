@@ -52,7 +52,8 @@ const lastKeyIn = (pool: object, lastAddedTxKey?: string) =>
 
 /**
  * Creates the Pulsar transaction store: a vanilla Zustand store (use it from any framework, or bind it to React with
- * `createBoundedUseStore`) that runs transactions through chain adapters and tracks them in the background.
+ * `createBoundedUseStore` of `@tuwaio/pulsar-react`) that runs transactions through chain adapters and tracks them in the
+ * background.
  *
  * Side effects: the state is saved with Zustand's `persist` middleware under the key `name`, by default in
  * `localStorage`, on every change: `transactionsPool`, `lastAddedTxKey` and `unsyncedTxKeys`. A finished transaction

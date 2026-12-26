@@ -13,7 +13,8 @@
 - **Metadata safety:** each `title` string is limited to 100 characters, each `description` string to 300 and the JSON of `payload` to 10 KB, and strings must not contain executable-like patterns (`eval(`, `Function(`, `setTimeout`/`setInterval` with a string, `javascript:`). Invalid metadata throws `PulsarTransactionValidationError` before anything runs; invalid restored or remote transactions are dropped. This is a defensive gate, not a replacement for escaping output in your UI.
 - **Remote sync:** `onRemoteCreate` sends every new transaction to your backend (for example TUWA Quasar) in the background, without its API keys, retries unconfirmed syncs later, and never delays or blocks tracking. `injectExternalPendingTxs` and `createTxInMemoryStore` bring the remote history back into the app; both drop transactions that fail validation.
 - **Transaction finished event:** the `onTxFinished` option of `createPulsarStore` and the store's `subscribeTxFinished` are called when a transaction reaches `Success`, `Failed` or `Replaced`, and again if the chain corrects a `Failed`, per open tab, so key anything with side effects on `txKey` and `status`, whatever finished it: its tracker, a tracker restarted after a page reload (which no longer has the `onSuccess`, `onError` and `onReplaced` of `executeTxAction`), or remote sync. Use them for reactions that must also happen after a reload, such as refetching balances; in React, `useTxFinished` of [`@tuwaio/pulsar-react`](https://pulsar.docs.tuwa.io/packages/pulsar-react).
-- **Selectors and React binding:** `selectAllTransactions`, `selectPendingTransactions`, `selectTxByKey` and the `…ByActiveWallet` variants; `createBoundedUseStore` turns the store into a typed React hook.
+- **Selectors:** `selectAllTransactions`, `selectPendingTransactions`, `selectTxByKey` and the `…ByActiveWallet` variants.
+- **Any framework, or none:** the store is a vanilla Zustand store, read with `getState` and `subscribe`; the package never imports React. In a React app, `createBoundedUseStore` from [`@tuwaio/pulsar-react`](https://pulsar.docs.tuwa.io/packages/pulsar-react) turns it into a typed hook.
 - **Tracker building blocks:** `initializePollingTracker` (a polling loop with consecutive-failure retries; its `pollingInterval` can be a function of the time since polling started, to poll less often over time, and with `retryForeverEveryMs` a service that cannot be reached never ends tracking) and `createTxUpdater` (keeps a tracker's copy of the transaction in sync with its store updates) for custom trackers.
 
 ---
@@ -22,6 +23,9 @@
 
 ```bash
 pnpm add @tuwaio/pulsar-core @tuwaio/orbit-core zustand immer dayjs
+
+# The EVM adapter, which the examples below use
+pnpm add @tuwaio/pulsar-evm @tuwaio/orbit-evm @wagmi/core viem
 ```
 
 > [!IMPORTANT]
@@ -210,7 +214,6 @@ Licensed under the **Apache-2.0 License**. See the [LICENSE](https://github.com/
 - [BeforeTxProcess](/packages/pulsar-core/type-aliases/BeforeTxProcess.md)
 - [CheckTxTracker](/packages/pulsar-core/type-aliases/CheckTxTracker.md)
 - [EvmTransaction](/packages/pulsar-core/type-aliases/EvmTransaction.md)
-- [ExtractState](/packages/pulsar-core/type-aliases/ExtractState.md)
 - [InitialTransaction](/packages/pulsar-core/type-aliases/InitialTransaction.md)
 - [InitialTransactionParams](/packages/pulsar-core/type-aliases/InitialTransactionParams.md)
 - [ITxInMemoryStore](/packages/pulsar-core/type-aliases/ITxInMemoryStore.md)
@@ -231,7 +234,6 @@ Licensed under the **Apache-2.0 License**. See the [LICENSE](https://github.com/
 
 ## Variables
 
-- [createBoundedUseStore](/packages/pulsar-core/variables/createBoundedUseStore.md)
 - [MAX\_TRANSACTION\_DESCRIPTION\_LENGTH](/packages/pulsar-core/variables/MAX_TRANSACTION_DESCRIPTION_LENGTH.md)
 - [MAX\_TRANSACTION\_PAYLOAD\_BYTES](/packages/pulsar-core/variables/MAX_TRANSACTION_PAYLOAD_BYTES.md)
 - [MAX\_TRANSACTION\_TITLE\_LENGTH](/packages/pulsar-core/variables/MAX_TRANSACTION_TITLE_LENGTH.md)

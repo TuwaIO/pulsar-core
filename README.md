@@ -45,7 +45,7 @@ pulsar-core/
 │   ├── pulsar-core/            # L3: transaction store, adapter contract, validation, selectors
 │   ├── pulsar-evm/             # L4: EVM adapter and trackers (viem, @wagmi/core)
 │   ├── pulsar-solana/          # L4: Solana adapter and tracker (@solana/kit)
-│   └── pulsar-react/           # L4: React hook
+│   └── pulsar-react/           # L4: React hooks
 └── typedoc.json                # Reference generation (TypeDoc "packages" strategy)
 ```
 
@@ -79,9 +79,9 @@ A React app that tracks EVM and Solana transactions in one store. The store is c
 // store/pulsar.ts
 'use client';
 
-import { createBoundedUseStore, createPulsarStore, type Transaction } from '@tuwaio/pulsar-core';
+import { createPulsarStore, type Transaction } from '@tuwaio/pulsar-core';
 import { pulsarEvmAdapter } from '@tuwaio/pulsar-evm';
-import { useInitializeTransactionsPool } from '@tuwaio/pulsar-react';
+import { createBoundedUseStore, useInitializeTransactionsPool } from '@tuwaio/pulsar-react';
 import { pulsarSolanaAdapter } from '@tuwaio/pulsar-solana';
 import { type Config } from '@wagmi/core';
 import { mainnet } from 'viem/chains';

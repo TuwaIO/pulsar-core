@@ -13,9 +13,9 @@
 - **Testing:** `vitest` v5 (run per package via `pnpm test`); `jsdom` for `pulsar-evm` and `pulsar-solana`.
 - **Web3 (EVM):** `viem` (peer `2.x.x`), `@wagmi/core` (peer `3.x.x`) and `@tuwaio/orbit-evm` (peer `>=0.3`) — peers of `pulsar-evm`; the last two are optional (`peerDependenciesMeta`) because the `@tuwaio/pulsar-evm/safe` entry does not import them.
 - **Web3 (Solana):** `@solana/kit` (peer `>=8.2`) and `@tuwaio/orbit-solana` (peer `>=0.8`: several RPC URLs of a cluster, the next one when one does not answer; reads genesis-hash chain IDs) — peers of `pulsar-solana`. The `@wallet-standard/*` packages are peers of `@tuwaio/orbit-solana`, not of Pulsar.
-- **Peer rule:** a package declares as peers only what it imports; `zustand`/`immer` belong to `pulsar-core` and reach the chain packages through it.
+- **Peer rule:** a package declares as peers only what it imports; `zustand`/`immer` belong to `pulsar-core` and reach the chain packages through it. The root of `zustand` imports `react`: `pulsar-core` and the chain packages take `zustand/vanilla` and `zustand/middleware` only, so that they build in an app without React (`packages/pulsar-core/src/builtFiles.test.ts` reads every `dist`).
 - **Shared:** `@tuwaio/orbit-core` (peer `>=0.6.2` in `pulsar-core`: `setChainId` returns the CAIP-2 chain ID with the genesis hash for Solana, `isSameAdapterAddress` keeps Solana addresses exact; `>=0.6.1` in `pulsar-evm` and `pulsar-solana`, where `getConnectorTypeFromName` gives one wallet one type, so pass it the name as the wallet reports it, not lower-cased); `pulsar-evm` and `pulsar-solana` need `@tuwaio/pulsar-core` `>=0.12` (`TransactionTracker.EIP5792`), `pulsar-solana` `>=0.9`. Peers between the packages of this repo start at the version released together with them.
-- **React:** `react` (peer `>=19.2.3`; `useEffectEvent` is used) — the only peer of `pulsar-react`.
+- **React:** `react` (peer `>=19.2.3`; `useEffectEvent` is used) and `zustand` (peer `5.x.x`, for `createBoundedUseStore`) — the peers of `pulsar-react`.
 - **Frameworks:**
   - `apps/docs`: Next.js v16, Nextra v4, Tailwind CSS v4, `@tuwaio/docs-ui`, Pagefind.
   - `packages/*`: Framework Agnostic, except `pulsar-react` (React).
@@ -41,13 +41,13 @@ pulsar-core/
 │   │   └── src/
 │   │       ├── types.ts               # Transaction types, TxAdapter contract, store interfaces
 │   │       ├── store/                 # createPulsarStore, initializeTxTrackingStore, createTxInMemoryStore, selectors
-│   │       └── utils/                 # validation, initializePollingTracker, createTxUpdater, createBoundedUseStore
+│   │       └── utils/                 # validation, initializePollingTracker, createTxUpdater
 │   ├── pulsar-evm/                    # L4: EVM
 │   │   └── src/                       # adapters/ (pulsarEvmAdapter), trackers/ (evm, erc4337, eip5792, safe), utils/
 │   ├── pulsar-solana/                 # L4: Solana
 │   │   └── src/                       # adapters/ (pulsarSolanaAdapter), trackers/ (solana), utils/, errors.ts, types.ts
 │   └── pulsar-react/                  # L4: React
-│       └── src/hooks/                 # useInitializeTransactionsPool, useTxFinished
+│       └── src/hooks/                 # createBoundedUseStore, useInitializeTransactionsPool, useTxFinished
 ├── typedoc.json                       # Reference generation ("packages" strategy)
 ├── package.json                       # Root checks & scripts
 └── pnpm-workspace.yaml                # Workspace definition
@@ -58,7 +58,7 @@ pulsar-core/
 - **`pulsar-core`**: `createPulsarStore` (vanilla Zustand + `persist` to `localStorage` under `name`, without `initialTx`), `executeTxAction` (validate → `initialTx` → chain check → `beforeTxProcess` → `actionFunction` → `addTxToPool` → tracker), `initializeTransactionsPool` (resume after reload), the "transaction finished" event (`onTxFinished` option and `subscribeTxFinished`, fired once from `updateTxParams` and from the remote heal of `injectExternalPendingTxs`; listeners in memory, `utils/txFinished.ts`), pool eviction that never drops a pending transaction, the term of finished ones (`retentionDays`: what a restore leaves out is saved away at once, in the browser only, so a page that is only opened keeps nothing past its term in the storage), remote sync (`onRemoteCreate` in the background and without API keys, `unsyncedTxKeys`, `reconcileUnsyncedTransactions`, `injectExternalPendingTxs`), `createTxInMemoryStore` (paginated, validated remote history; its own Immer instance), metadata validation, selectors, `initializePollingTracker`, `createTxUpdater`. No network requests of its own.
 - **`pulsar-evm`**: `pulsarEvmAdapter` (wagmi), `checkTransactionsTracker` (Safe by connector, ERC-4337/EIP-5792 only when requested), trackers `evmTracker`/`evmTrackerForStore`, `erc4337Tracker`/`erc4337TrackerForStore` (bundler, then on-chain), `eip5792Tracker`/`eip5792TrackerForStore` (the wallet's `wallet_getCallsStatus`, then on-chain; both use the internal `trackOnChainStage`), `createSafeFetcher`/`safeFetcher`/`safeTrackerForStore` (Safe Transaction Service; `pendingTimeoutMs` from the adapter option `safePendingTimeoutMs`, `safePollingInterval` 5 s for 5 minutes, 30 s to an hour, 2 minutes to a day, then 5 minutes, anew after a signature; the services of `transactionServiceUrls`, adapter option `safeTransactionServiceUrls`, else `SafeTransactionServiceUrls` on `api.safe.global`; one request a check once the nonce is known, owner confirmations in `confirmations`/`requiredConfirmations`; also the `/safe` entry without wagmi, `src/safe.ts`), `speedUpTxAction`, `cancelTxAction` (internal `replacementFees`: 15% above the fees last sent for the nonce and at least the market estimate; only from the account that sent the transaction; a used nonce is refused with no prompt, `NonceAlreadyUsedError`; what the app's node does not answer in 3 s is read through the wallet connected on the chain, `nodeReads`), `readNonceSlot` (what became of a transaction from its sender and nonce), `selectEvmTxExplorerLink`.
 - **`pulsar-solana`**: `pulsarSolanaAdapter` (reads the last connection saved by `@tuwaio/orbit-core`, Wallet Standard), `solanaFetcher`/`solanaTrackerForStore` (signature polling every second until `finalized`, `confirmationStatus` written on the way, errors reported at once, expiry by `lastValidBlockHeight`), `signAndSendSolanaTx` (records the blockhash lifetime for the tracker in `utils/solanaTxLifetimes.ts`), `checkSolanaChain`, `SolanaChainMismatchError`.
-- **`pulsar-react`**: `useInitializeTransactionsPool`, `useTxFinished`. Depends only on `react`.
+- **`pulsar-react`**: `createBoundedUseStore` (binds a store to React), `useInitializeTransactionsPool`, `useTxFinished`. Depends only on `react` and `zustand`.
 
 ### Documentation Model
 
