@@ -19,11 +19,11 @@
 ## 💾 Installation
 
 ```bash
-pnpm add @tuwaio/pulsar-react react
+pnpm add @tuwaio/pulsar-react react @tuwaio/pulsar-core @tuwaio/orbit-core zustand immer dayjs
 ```
 
 > [!IMPORTANT]
-> `react` (>=19.2.3) is a peer dependency and must be installed alongside `@tuwaio/pulsar-react`. The hook is used with a store from [`@tuwaio/pulsar-core`](https://pulsar.docs.tuwa.io/packages/pulsar-core).
+> `react` (>=19.2.3) is a peer dependency and must be installed alongside `@tuwaio/pulsar-react`. The hooks are used with a store from [`@tuwaio/pulsar-core`](https://pulsar.docs.tuwa.io/packages/pulsar-core), which needs `@tuwaio/orbit-core`, `zustand`, `immer` and `dayjs`.
 
 ---
 
