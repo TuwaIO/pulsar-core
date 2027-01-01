@@ -49,7 +49,7 @@ The transaction, `stopPolling` and the callbacks.
 
 > `optional` **isAbandoned?**: () => `boolean`
 
-Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:110](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L110)
+Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:111](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L111)
 
 Asked before every check. `true` stops polling without any callback: nothing reads the result any more, for example
 as the transaction was removed from the pool.
@@ -212,10 +212,11 @@ The `txKey` of the tracked transaction.
 
 > `optional` **retryForeverEveryMs?**: `number`
 
-Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:104](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L104)
+Defined in: [packages/pulsar-core/src/utils/initializePollingTracker.ts:105](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/utils/initializePollingTracker.ts#L105)
 
 With a delay here, `maxRetries` consecutive failed attempts no longer end tracking: the tracker keeps asking at this
-delay, in milliseconds, until an attempt succeeds. Not being able to ask says nothing about the transaction, so use
+delay, in milliseconds, until an attempt succeeds, or at `pollingInterval` where that is longer: a service that refuses
+is not asked more often than one that answers. Not being able to ask says nothing about the transaction, so use
 it where a person would otherwise be told that a transaction failed because a service was down.
 
 ***

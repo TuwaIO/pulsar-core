@@ -20,7 +20,7 @@
 | **在钱包中加速或取消**        | 通过 `onReplaced` 报告，前提是替换交易在某次调用期间上链，且该调用能识别原交易。 | 每次尝试后读取发送方的 nonce，因此任何时刻都能报告，即使节点已不再返回旧哈希。调用 `onReplaced` 并停止，因此被替换的交易永远不会被报告为成功。 |
 | **多次区块确认**              | 单次调用的 `confirmations` 选项。                                                | 每 5 秒轮询一次确认数，并通过 `onConfirmationsUpdate` 报告每个数值。                                                                           |
 
-`evmTracker` 会为每一笔已打包上链的交易调用 `onSuccess`，包括执行回滚 (reverted) 的交易：请检查 `receipt.status`。
+`evmTracker` 会为每一笔已打包上链的交易调用 `onMined`，包括执行回滚 (reverted) 的交易：请检查 `receipt.status`。
 
 ---
 
@@ -41,7 +41,7 @@ export async function trackTransaction(hash: `0x${string}`) {
     tx: { txKey: hash, chainId: sepolia.id, requiredConfirmations: 2 },
     onTxDetailsFetched: (details) => console.log('Nonce', details.nonce),
     onConfirmationsUpdate: (confirmations) => console.log(`${confirmations}/2 confirmations`),
-    onSuccess: async (_details, receipt) => {
+    onMined: async (_details, receipt) => {
       console.log(receipt.status === 'success' ? 'Confirmed' : 'Reverted', receipt.blockNumber);
     },
     onReplaced: (replacement) => console.log(`Replaced (${replacement.reason}) by`, replacement.transaction.hash),
@@ -75,7 +75,7 @@ export function trackUserOperation(userOpHash: `0x${string}`, pimlicoApiKey?: st
         config: wagmiConfig,
         tx: { txKey: hash, chainId: sepolia.id },
         onTxDetailsFetched: () => {},
-        onSuccess: async (_details, receipt) => console.log('Bundle transaction', receipt.status),
+        onMined: async (_details, receipt) => console.log('Bundle transaction', receipt.status),
         onReplaced: () => {},
         onFailure: (error) => console.error(error),
       });
@@ -113,13 +113,15 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 }
 ```
 
+如果钱包不在同一笔交易中执行这些调用，最终可能只完成其中一部分。此时 `onFailure` 会收到 `mightHaveLanded: true`，状态库也会将其写入交易：不要让用户再次发送这样的批量调用，否则已完成的调用会再执行一次。
+
 在状态库中，请从 `actionFunction` 返回批量调用 ID，并传入 `tracker: TransactionTracker.EIP5792`：状态库的追踪器会写入执行交易的 `hash`，随后在链上追踪它；重新加载后，会从已到达的阶段继续。
 
 ---
 
 ## Safe 多签：轮询获取器 [#safe-multisig-polling-fetcher]
 
-Safe 通过轮询 API 进行追踪。将其获取器 (fetcher) 传给 `@tuwaio/pulsar-core` 的 `initializePollingTracker`，它默认每 5 秒调用一次获取器（或按 `pollingInterval` 函数给出的间隔），连续 10 次请求失败后放弃（此时会不带参数调用 `onFailure()`），或者在设置 `retryForeverEveryMs` 时按该间隔继续询问。
+Safe 通过轮询 API 进行追踪。将其获取器 (fetcher) 传给 `@tuwaio/pulsar-core` 的 `initializePollingTracker`，它默认每 5 秒调用一次获取器（或按 `pollingInterval` 函数给出的间隔），连续 10 次请求失败后放弃（此时会不带参数调用 `onFailure()`），或者在设置 `retryForeverEveryMs` 时按该间隔继续询问（若 `pollingInterval` 更长，则按后者）。
 
 Safe 追踪器也可以通过 `@tuwaio/pulsar-evm/safe` 使用，该入口既不加载 `@wagmi/core` 也不加载 `@tuwaio/orbit-evm`：安装 `@tuwaio/pulsar-evm`、`@tuwaio/pulsar-core`、`@tuwaio/orbit-core`、`viem` 与 `dayjs` 后，仅基于 `viem` 构建的应用也能追踪 Safe 交易。
 
@@ -132,7 +134,8 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
   initializePollingTracker({
     tx: { txKey: safeTxHash, chainId, from: safeAddress, pending: true },
     fetcher: createSafeFetcher({ pendingTimeoutMs: null }),
-    pollingInterval: safePollingInterval, // every 5 s for the first hour, then every 30 s
+    pollingInterval: safePollingInterval, // every 5 s at first, every 5 minutes after a day
+    maxRetries: 100, // the service may not know a new proposal yet: for 10 minutes a 404 is a failed attempt
     onIntervalTick: (status) =>
       console.log(`Confirmed by ${status.confirmations?.length ?? 0} of ${status.confirmationsRequired} owners`),
     onSuccess: (status) => console.log('Executed in', status.transactionHash),
@@ -143,7 +146,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
 }
 ```
 
-- **Safe：** 获取器会调用该链的 Safe Transaction Service（支持的链见 `SafeTransactionServiceUrls`），并将每次检查结果连同已收集的所有者确认 (`confirmations`) 与阈值 (`confirmationsRequired`) 报告给 `onIntervalTick`。404 响应会不带响应地调用 `onFailure()` 并停止。交易在提议后经过 `pendingTimeoutMs`（`safeFetcher` 与默认值均为一天）仍处于挂起状态时，会以其状态调用 `onFailure` 并停止；`createSafeFetcher({ pendingTimeoutMs: null })` 则无限期等待。
+- **Safe：** 获取器会调用该链的 Safe Transaction Service（支持的链见 `SafeTransactionServiceUrls`；可用 `transactionServiceUrls` 为某条链指定自己的地址，例如会附加 Safe API 密钥的服务器），并将每次检查结果连同已收集的所有者确认 (`confirmations`) 与阈值 (`confirmationsRequired`) 报告给 `onIntervalTick`。新提议的索引会有延迟，因此在 10 分钟内 (`notFoundGraceMs`) 404 响应算作一次失败的尝试；此后它会不带响应地调用 `onFailure()` 并停止。连续十次失败的尝试会让轮询提前结束，所以示例允许更多次。交易在提议后经过 `pendingTimeoutMs`（`safeFetcher` 与默认值均为一天）仍处于挂起状态时，会以其状态调用 `onFailure` 并停止；`createSafeFetcher({ pendingTimeoutMs: null })` 则无限期等待。在服务器上，`createSafeFetcher({ apiKey })` 接受您的 Safe API 密钥，并且只将其发送到 `api.safe.global`；切勿在页面中使用它，因为打开页面的任何人都能读取页面发送的内容。
 
 这些获取器以 `withoutRemoving: true` 停止，因此传给 `initializePollingTracker` 的 `removeTxFromPool` 只会在轮询放弃时被调用：连续 `maxRetries` 次出错后，或遇到 `FinalPollingError` 时。
 

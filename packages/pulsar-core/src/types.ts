@@ -4,13 +4,14 @@
  */
 
 import { BaseAdapter, OrbitAdapter, OrbitGenericAdapter, TuwaErrorState } from '@tuwaio/orbit-core';
-import { StoreApi } from 'zustand';
+import { StoreApi } from 'zustand/vanilla';
 
 /**
  * A Zustand slice creator: receives the store's `set` and `get` and returns the slice state and actions.
  *
  * @template T - The state slice being defined.
  * @template S - The full store state that includes the slice `T`.
+ * @internal
  */
 export type StoreSlice<T extends object, S extends object = T> = (
   set: StoreApi<S extends T ? S : S & T>['setState'],
@@ -20,6 +21,8 @@ export type StoreSlice<T extends object, S extends object = T> = (
 /**
  * Tracking strategy of a transaction. The chain adapter picks it after the action returns (see
  * `TxAdapter.checkTransactionsTracker`) and routes the transaction to the matching tracker.
+ *
+ * New members come in minor versions: keep a default branch.
  */
 export enum TransactionTracker {
   /** A standard EVM transaction, tracked by its hash through RPC (`@tuwaio/pulsar-evm`). */
@@ -93,6 +96,13 @@ export type BaseTransaction = {
   from: string;
   /** `true` when the transaction failed; set by trackers together with `status: Failed`. */
   isError?: boolean;
+  /**
+   * `true` on a `Failed` transaction that may have moved something all the same: only some calls of its batch went through, or
+   * the tracker gave up without an answer from the chain. Sending it again could do the same twice, so offer no Retry and send
+   * the user to the wallet or a block explorer. Trackers leave it out when nothing went through: a revert, an expired Solana
+   * blockhash, calls the wallet did not send.
+   */
+  mightHaveLanded?: boolean;
   /** UI flag for a detailed tracking modal. Set from `withTrackedModal`; `closeTxTrackedModal` sets it to `false`. */
   isTrackedModalOpen?: boolean;
   /** Unix timestamp (seconds) when `executeTxAction` started. The pool is ordered and evicted by this value. */
@@ -198,9 +208,9 @@ export type EvmTransaction = BaseTransaction & {
   /** The native value sent, in wei, as a decimal string. */
   value?: string;
   /**
-   * Custom bundler RPC URL used to track an ERC-4337 UserOperation. Stored with the transaction, so it is persisted to
-   * `localStorage` and passed to `onRemoteCreate` (a backend can track through the same bundler). Keep API keys out of
-   * this URL; pass them as `pimlicoApiKey`.
+   * Custom bundler RPC URL used to track an ERC-4337 UserOperation. Persisted to `localStorage` with the transaction, so
+   * tracking can resume after a reload, and passed to `onRemoteCreate`: a backend that tracks the UserOperation needs its
+   * bundler. Do not put an API key in it that your backend must not see.
    */
   bundlerUrl?: string;
   /**
@@ -240,7 +250,10 @@ export type SolanaTransaction = BaseTransaction & {
 };
 
 /**
- * A Starknet transaction. Reserved for a Starknet adapter; Pulsar does not ship one.
+ * A Starknet transaction. Reserved for a Starknet adapter: Pulsar does not ship one, and until it does this type may
+ * change or be removed in a minor version.
+ *
+ * @experimental
  */
 export type StarknetTransaction = BaseTransaction & {
   /** Always `OrbitAdapter.Starknet`. */
@@ -256,7 +269,11 @@ export type StarknetTransaction = BaseTransaction & {
   contractAddress?: string;
 };
 
-/** Any transaction Pulsar can track. Application transaction types extend one of its members. */
+/**
+ * Any transaction Pulsar can track. Application transaction types extend one of its members.
+ *
+ * New members come in minor versions: keep a default branch.
+ */
 export type Transaction = EvmTransaction | SolanaTransaction | StarknetTransaction;
 
 // =================================================================================================
@@ -272,7 +289,7 @@ export type InitialTransactionParams = Pick<
   'description' | 'title' | 'type' | 'requiredConfirmations' | 'payload'
 > &
   Pick<EvmTransaction, 'bundlerUrl' | 'pimlicoApiKey'> & {
-    /** The adapter that handles the transaction. When no configured adapter has this key, the first one is used. */
+    /** The adapter that handles the transaction. When no configured adapter has this key, `executeTxAction` rejects. */
     adapter: OrbitAdapter;
     /**
      * Signs and submits the transaction and returns its `ActionTxKey`, or `undefined` when the user cancelled.
@@ -377,7 +394,8 @@ export interface SyncCallbacks<T extends Transaction> {
    * marks the transaction `'synced'` and removes the key; rejecting logs a warning and leaves the key for
    * `reconcileUnsyncedTransactions`, also across reloads. Reject (throw) on failure: a resolved promise counts as
    * synced. A transaction is never sent twice at the same time.
-   * @param tx - A copy of the pooled transaction without `pimlicoApiKey`.
+   * @param tx - A copy of the pooled transaction without `pimlicoApiKey`, and without `gelatoApiKey` and `rpcUrl` of a
+   * record an older version saved. `bundlerUrl` is part of it.
    */
   onRemoteCreate?: (tx: T) => Promise<void>;
 }
@@ -478,16 +496,24 @@ export type TxAdapter<T extends Transaction> = Pick<BaseAdapter, 'getExplorerUrl
   /**
    * Starts the background tracker of a transaction, and resolves once it has started, not when the transaction has finished:
    * `executeTxAction` and `initializeTransactionsPool` wait for this. Trackers update the transaction through `updateTxParams`,
-   * and should stop when `isTxTracked` turns false. A tracker that ends with no final status leaves the transaction marked as
-   * tracked, so a later `initializeTransactionsPool` does not restart it. The
+   * and should stop when `isTxTracked` turns false. A tracker that cannot start or exits early without a final status
+   * (for example, when the chain is not configured on this page) can return `false` or call `releaseTrackedTx(tx.txKey)`
+   * so remote sync, other tabs, or a later initialization can still resolve it. The
    * built-in trackers keep failed transactions in the pool; `removeTxFromPool` is available to custom trackers.
    * @param params - The transaction, the callbacks and the store members used by trackers.
    */
   checkAndInitializeTrackerInStore: (
-    params: { tx: T } & TrackerCallbacks<T> &
+    params: {
+      tx: T;
+      /**
+       * Releases `txKey` from the store's tracked set when a tracker exits early without reaching a terminal status,
+       * so remote sync, other tabs, or a later initialization are not blocked by a stale tracked flag.
+       */
+      releaseTrackedTx?: (txKey: string) => void;
+    } & TrackerCallbacks<T> &
       Pick<ITxTrackingStore<T>, 'updateTxParams' | 'removeTxFromPool' | 'transactionsPool'> &
       Partial<Pick<ITxTrackingStore<T>, 'isTxTracked'>>,
-  ) => Promise<void> | void;
+  ) => Promise<boolean | void> | boolean | void;
   /**
    * Optional: cancels a pending transaction by sending a replacement with the same nonce.
    * @param tx - The transaction to cancel.
@@ -550,6 +576,7 @@ export type UpdatableTransactionFields = Partial<
     | 'finishedTimestamp'
     | 'isTrackedModalOpen'
     | 'isError'
+    | 'mightHaveLanded'
     | 'maxPriorityFeePerGas'
     | 'maxFeePerGas'
     | 'input'
@@ -572,14 +599,15 @@ export type UpdatableTransactionFields = Partial<
   >;
 
 /**
- * The state and actions of the core store slice created by `initializeTxTrackingStore`.
+ * The part of {@link ITxTrackingStore} that keeps the transactions: the pool, the transaction being sent, the actions that
+ * change them and the remote sync.
  *
  * @template T - The application transaction type.
  */
 export interface IInitializeTxTrackingStore<T extends Transaction> {
   /** Every tracked transaction, indexed by `txKey`. Persisted to `localStorage` by `createPulsarStore`. */
   transactionsPool: TransactionPool<T>;
-  /** The `txKey` of the transaction added last. */
+  /** The `txKey` of the transaction added last. `createPulsarStore` restores it only while the pool has the transaction. */
   lastAddedTxKey?: string;
   /**
    * The transaction `executeTxAction` is processing, before it is added to the pool. Not persisted by
@@ -606,9 +634,9 @@ export interface IInitializeTxTrackingStore<T extends Transaction> {
    * `TxFinishedListener`).
    * @param txKey - The key of the transaction.
    * @param fields - The fields to merge.
-   * Once a transaction has a final status, its result fields (`status`, `pending`, `isError`, `error`, `finishedTimestamp`,
-   * `replacedTxHash`, `replacedReason`) are kept against a later write, as a late writer only lost sight of it. The one
-   * exception is `Success` or `Replaced` over a `Failed`: the chain corrects what a time limit may have said.
+   * Once a transaction has a final status, its result fields (`status`, `pending`, `isError`, `error`, `mightHaveLanded`,
+   * `finishedTimestamp`, `replacedTxHash`, `replacedReason`) are kept against a later write, as a late writer only lost sight
+   * of it. The one exception is `Success` or `Replaced` over a `Failed`: the chain corrects what a time limit may have said.
    * @returns The transaction as the store holds it after the write, or `undefined` when it is not in the pool.
    */
   updateTxParams: (txKey: string, fields: UpdatableTransactionFields) => T | undefined | void;
@@ -695,7 +723,8 @@ export type ITxTrackingStore<T extends Transaction> = IInitializeTxTrackingStore
    * Restarts the trackers of all pending transactions in the pool, for example after a page reload. Pending
    * transactions that fail validation are removed from the pool. A transaction already tracked is not tracked twice, so
    * it is safe to call this again, as React Strict Mode does. Trackers started here have no `TrackerCallbacks`; `onTxFinished` and `subscribeTxFinished` still run
-   * when they finish a transaction.
+   * when they finish a transaction. A transaction of a chain family the store has no adapter for stays pending and is not
+   * tracked.
    * @returns A promise that resolves when all trackers have started.
    */
   initializeTransactionsPool: () => Promise<void>;
@@ -725,8 +754,8 @@ export type ITxTrackingStore<T extends Transaction> = IInitializeTxTrackingStore
    * Merges transactions from a remote backend into the pool (cross-device sync). Invalid transactions are skipped
    * with a warning. Pending remote transactions that are not in the pool are added and tracked. Local pending
    * transactions that are terminal remotely take the remote result and are marked not pending, and a tracker running on
-   * them stops. While a tracker runs, a remote `Failed`, or a remote `Replaced` with no `replacedReason`, is ignored: it may
-   * be a server's time limit, and the chain answers through the tracker. A remote speed-up adds the new record.
+   * them stops. While a tracker runs, a remote `Failed`, or a remote `Replaced` with no `replacedReason` or with `unknown`, is
+   * ignored: it may be a server's time limit, and the chain answers through the tracker. A remote speed-up adds the new record.
    * @param remoteTxs - Transactions returned by the backend.
    * @returns A promise that resolves when the trackers of the added transactions have started.
    */

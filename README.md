@@ -15,7 +15,7 @@ Pulsar is built only on modern Web3 libraries: `viem` and `@wagmi/core` for EVM,
 
 ## 🏛️ Ecosystem Layer Architecture
 
-TUWA is built in stages. Pulsar sits in **Stage 2 (State & Connection)** next to [Satellite Connect](https://satellite.docs.tuwa.io/), above [SIWX](https://siwx.docs.tuwa.io/) and [Orbit Utils](https://orbit.docs.tuwa.io/) (Stage 1) and below [Quasar](https://docs.tuwa.io/quasar) (Stage 3) and [Nova UI Kit](https://stories.tuwa.io/) (Stage 4). Nova Transactions renders Pulsar's state, and Quasar can index and sync its transactions across devices; both are optional.
+TUWA is built in stages. Pulsar sits in **Stage 2 (State & Connection)** next to [Satellite Connect](https://satellite.docs.tuwa.io/), above [SIWX](https://siwx.docs.tuwa.io/) and [Orbit Utils](https://orbit.docs.tuwa.io/) (Stage 1) and below [TUWA Quasar](https://docs.tuwa.io/quasar) (Stage 3) and [Nova UI Kit](https://stories.tuwa.io/) (Stage 4). Nova Transactions renders Pulsar's state, and Quasar can index and sync its transactions across devices; both are optional.
 
 Inside the monorepo, packages are split into two layers:
 
@@ -45,7 +45,7 @@ pulsar-core/
 │   ├── pulsar-core/            # L3: transaction store, adapter contract, validation, selectors
 │   ├── pulsar-evm/             # L4: EVM adapter and trackers (viem, @wagmi/core)
 │   ├── pulsar-solana/          # L4: Solana adapter and tracker (@solana/kit)
-│   └── pulsar-react/           # L4: React hook
+│   └── pulsar-react/           # L4: React hooks
 └── typedoc.json                # Reference generation (TypeDoc "packages" strategy)
 ```
 
@@ -79,9 +79,9 @@ A React app that tracks EVM and Solana transactions in one store. The store is c
 // store/pulsar.ts
 'use client';
 
-import { createBoundedUseStore, createPulsarStore, type Transaction } from '@tuwaio/pulsar-core';
+import { createPulsarStore, type Transaction } from '@tuwaio/pulsar-core';
 import { pulsarEvmAdapter } from '@tuwaio/pulsar-evm';
-import { useInitializeTransactionsPool } from '@tuwaio/pulsar-react';
+import { createBoundedUseStore, useInitializeTransactionsPool } from '@tuwaio/pulsar-react';
 import { pulsarSolanaAdapter } from '@tuwaio/pulsar-solana';
 import { type Config } from '@wagmi/core';
 import { mainnet } from 'viem/chains';

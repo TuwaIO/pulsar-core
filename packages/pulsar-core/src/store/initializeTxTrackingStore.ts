@@ -14,16 +14,18 @@ import {
   UpdatableTransactionFields,
 } from '../types';
 import { keepsItsResult } from '../utils/mergeTabPools';
+import { RESULT_FIELDS } from '../utils/resultFields';
 import { DEFAULT_RETENTION_DAYS, expiredTransactionKeys } from '../utils/transactionRetention';
 import { validateTransaction } from '../utils/transactionValidation';
 import { isFinishedStatus } from '../utils/txFinished';
 
 /**
- * Returns a copy of a transaction without the API keys that the client needs to resume tracking but a backend must
- * not receive (`pimlicoApiKey`; `gelatoApiKey` and `rpcUrl` on a record an older version saved).
+ * Returns a copy of a transaction without the secrets the client needs to resume tracking locally but a backend must
+ * not receive (`pimlicoApiKey`, and `gelatoApiKey` and `rpcUrl` of a record an older version saved). `bundlerUrl`
+ * stays: a backend that tracks a UserOperation learns its bundler only from the record.
  *
  * @param tx - The transaction.
- * @returns A shallow copy without the API keys.
+ * @returns A shallow copy without the client secrets.
  */
 function omitClientSecrets<T extends Transaction>(tx: T): T {
   const remoteTx: T & { pimlicoApiKey?: string; gelatoApiKey?: string; rpcUrl?: string } = { ...tx };
@@ -34,17 +36,6 @@ function omitClientSecrets<T extends Transaction>(tx: T): T {
   return remoteTx;
 }
 
-/** The fields of a final result, kept once a transaction has one. */
-const RESULT_FIELDS: readonly (keyof UpdatableTransactionFields)[] = [
-  'status',
-  'pending',
-  'isError',
-  'error',
-  'finishedTimestamp',
-  'replacedTxHash',
-  'replacedReason',
-];
-
 function withoutResultFields(fields: UpdatableTransactionFields): UpdatableTransactionFields {
   const rest = { ...fields };
   for (const field of RESULT_FIELDS) delete rest[field];
@@ -53,7 +44,7 @@ function withoutResultFields(fields: UpdatableTransactionFields): UpdatableTrans
 
 /**
  * Creates the core slice of the transaction store: `transactionsPool`, `initialTx`, `unsyncedTxKeys` and the actions
- * that change them. `createPulsarStore` uses it; call it directly only to compose a custom Zustand store.
+ * that change them, for `createPulsarStore`.
  *
  * The slice keeps its state in memory; persistence is added by the store that uses it.
  *
@@ -70,6 +61,7 @@ function withoutResultFields(fields: UpdatableTransactionFields): UpdatableTrans
  * and again when the chain corrects a `Failed` (see `TxFinishedListener`). `createPulsarStore` passes a function that runs its `onTxFinished` option and the
  * listeners of `subscribeTxFinished`; it must not throw.
  * @returns A slice creator for Zustand's `create` / `createStore`.
+ * @internal
  */
 export function initializeTxTrackingStore<T extends Transaction>({
   maxTransactions,
@@ -223,7 +215,7 @@ export function initializeTxTrackingStore<T extends Transaction>({
               // sight of the transaction, and must not turn a mined transaction into a failed one. A Failed can be taken
               // back by the chain's answer: it may have come from a server's time limit.
               Object.assign(tx, keepsResult ? withoutResultFields(fields) : fields);
-              if (wasFinished && !keepsResult) (tx as { error?: unknown }).error = undefined;
+              if (wasFinished && !keepsResult) Object.assign(tx, { error: undefined, mightHaveLanded: undefined });
             }
           }),
         );

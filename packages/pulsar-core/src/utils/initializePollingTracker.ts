@@ -98,7 +98,8 @@ export type PollingTrackerConfig<R, T extends Pick<Transaction, 'txKey' | 'pendi
   maxRetries?: number;
   /**
    * With a delay here, `maxRetries` consecutive failed attempts no longer end tracking: the tracker keeps asking at this
-   * delay, in milliseconds, until an attempt succeeds. Not being able to ask says nothing about the transaction, so use
+   * delay, in milliseconds, until an attempt succeeds, or at `pollingInterval` where that is longer: a service that refuses
+   * is not asked more often than one that answers. Not being able to ask says nothing about the transaction, so use
    * it where a person would otherwise be told that a transaction failed because a service was down.
    */
   retryForeverEveryMs?: number;
@@ -141,12 +142,12 @@ const DEFAULT_MAX_RETRIES = 10;
  * Starts polling a transaction in the background and returns immediately. Does nothing if `tx.pending` is `false`.
  *
  * Every `pollingInterval` milliseconds (the first attempt also waits; a function is asked before each wait) it calls
- * `fetcher`. Polling continues until the
- * fetcher calls `stopPolling`. A fetcher that throws counts as a failed attempt; after `maxRetries` consecutive failed
- * attempts the tracker calls `onFailure()` without arguments, logs a warning and stops (which calls
- * `removeTxFromPool`, if configured), or, with `retryForeverEveryMs`, keeps asking at that delay. A successful attempt
- * resets the count. A {@link FinalPollingError} ends it at once. An error thrown by a callback is logged and is not a
- * failed attempt, as the fetcher would then report the same result again on the next tick.
+ * `fetcher`. Polling continues until the fetcher calls `stopPolling`. A fetcher that throws counts as a failed attempt,
+ * logged by the name of its error; after `maxRetries` consecutive failed attempts the tracker calls `onFailure()`
+ * without arguments, logs a warning and stops (which calls `removeTxFromPool`, if configured), or, with
+ * `retryForeverEveryMs`, keeps asking at that delay. A successful attempt resets the count. A {@link FinalPollingError}
+ * ends it at once. An error thrown by a callback is logged and is not a failed attempt, as the fetcher would then report
+ * the same result again on the next tick.
  *
  * Side effects: runs a timer loop until it is stopped; from the outside only `isAbandoned` can end it.
  *
@@ -229,7 +230,7 @@ export function initializePollingTracker<R, T extends Pick<Transaction, 'txKey' 
   const pollingLoop = async () => {
     while (isPolling && (retriesLeft > 0 || retryForeverEveryMs !== undefined)) {
       try {
-        const delay = retriesLeft > 0 ? nextDelay() : (retryForeverEveryMs as number);
+        const delay = retriesLeft > 0 ? nextDelay() : Math.max(nextDelay(), retryForeverEveryMs as number);
         await new Promise((resolve) => setTimeout(resolve, delay));
         if (!isPolling) break;
         if (isAbandoned?.()) {
@@ -249,7 +250,9 @@ export function initializePollingTracker<R, T extends Pick<Transaction, 'txKey' 
         // Only consecutive failures count towards `maxRetries`.
         retriesLeft = maxRetries;
       } catch (error) {
-        console.error(`Polling fetcher for txKey ${tx.txKey} threw an error:`, error);
+        // A client of an RPC or of a service quotes the whole request in its errors: the log gets the name only
+        const name = error instanceof Error ? error.name : 'Unknown';
+        console.error(`Polling fetcher for txKey ${tx.txKey} threw an error: ${name}.`);
         if (error instanceof FinalPollingError) {
           fail();
           stopPolling();

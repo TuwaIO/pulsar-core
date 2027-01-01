@@ -259,7 +259,7 @@ describe('evmTracker on the real viem', () => {
     const { config, node } = setup(script);
     const callbacks = {
       onTxDetailsFetched: vi.fn(),
-      onSuccess: vi.fn().mockResolvedValue(undefined),
+      onMined: vi.fn().mockResolvedValue(undefined),
       onFailure: vi.fn(),
       onReplaced: vi.fn(),
     };
@@ -285,7 +285,7 @@ describe('evmTracker on the real viem', () => {
       await pass(450);
 
       expect(tracker.onFailure).not.toHaveBeenCalled();
-      expect(tracker.onSuccess).not.toHaveBeenCalled();
+      expect(tracker.onMined).not.toHaveBeenCalled();
       expect(tracker.onReplaced).toHaveBeenCalledOnce();
       const replacement = tracker.onReplaced.mock.calls[0][0];
       expect(replacement.reason).toBe('repriced');
@@ -360,7 +360,7 @@ describe('evmTracker on the real viem', () => {
       }));
       const callbacks = {
         onTxDetailsFetched: vi.fn(),
-        onSuccess: vi.fn().mockResolvedValue(undefined),
+        onMined: vi.fn().mockResolvedValue(undefined),
         onFailure: vi.fn(),
         onReplaced: vi.fn(),
       };
@@ -389,7 +389,7 @@ describe('evmTracker on the real viem', () => {
       await pass(100);
 
       expect(wallet).not.toHaveBeenCalled();
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
     });
 
     test('asks nothing of a wallet on another network: the hash means nothing there', async () => {
@@ -441,7 +441,7 @@ describe('evmTracker on the real viem', () => {
       await pass(100);
 
       expect(tracker.onTxDetailsFetched).toHaveBeenCalledOnce();
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
     });
   });
 
@@ -477,7 +477,7 @@ describe('evmTracker on the real viem', () => {
 
       await pass(200);
       expect(tracker.onFailure).not.toHaveBeenCalled();
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
     });
 
     test('a nonce spent by no readable transaction ends tracking only after repeated readings', async () => {
@@ -521,7 +521,7 @@ describe('evmTracker on the real viem', () => {
 
       await pass(420);
 
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
       expect(tracker.onFailure).not.toHaveBeenCalled();
     });
   });
@@ -537,7 +537,7 @@ describe('evmTracker on the real viem', () => {
 
       expect(tracker.onFailure).not.toHaveBeenCalled();
       expect(tracker.onReplaced).not.toHaveBeenCalled();
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
     });
 
     test('a transaction seen in a block is not reported as spent, whatever a node says of its receipt', async () => {
@@ -555,14 +555,14 @@ describe('evmTracker on the real viem', () => {
 
       await pass(360);
 
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
       expect(tracker.onFailure).not.toHaveBeenCalled();
     });
 
     test('two trackers of one hash both get the result: the second must not silence the first', async () => {
       const { config } = setup({ minedAt: 204 });
-      const first = { onSuccess: vi.fn().mockResolvedValue(undefined), onFailure: vi.fn() };
-      const second = { onSuccess: vi.fn().mockResolvedValue(undefined), onFailure: vi.fn() };
+      const first = { onMined: vi.fn().mockResolvedValue(undefined), onFailure: vi.fn() };
+      const second = { onMined: vi.fn().mockResolvedValue(undefined), onFailure: vi.fn() };
       const start = (callbacks: typeof first) =>
         void evmTracker({
           tx: { txKey: OLD_HASH, chainId: sepolia.id },
@@ -578,8 +578,8 @@ describe('evmTracker on the real viem', () => {
       start(second);
       await pass(1300);
 
-      expect(first.onSuccess).toHaveBeenCalledOnce();
-      expect(second.onSuccess).toHaveBeenCalledOnce();
+      expect(first.onMined).toHaveBeenCalledOnce();
+      expect(second.onMined).toHaveBeenCalledOnce();
       expect(first.onFailure).not.toHaveBeenCalled();
       expect(second.onFailure).not.toHaveBeenCalled();
     });
@@ -590,8 +590,8 @@ describe('evmTracker on the real viem', () => {
       await pass(180);
 
       expect(tracker.onFailure).not.toHaveBeenCalled();
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
-      const details = tracker.onSuccess.mock.calls[0][0];
+      expect(tracker.onMined).toHaveBeenCalledOnce();
+      const details = tracker.onMined.mock.calls[0][0];
       expect(details.hash).toBe(OLD_HASH);
       expect(details.from).toBe(SENDER);
       expect(details.nonce).toBe(NONCE);
@@ -604,7 +604,7 @@ describe('evmTracker on the real viem', () => {
         tx: { txKey: OLD_HASH, chainId: sepolia.id, requiredConfirmations: 1_000_000 },
         config,
         onTxDetailsFetched: vi.fn(),
-        onSuccess: vi.fn(),
+        onMined: vi.fn(),
         onFailure,
         onReplaced: vi.fn(),
       });
@@ -622,7 +622,7 @@ describe('evmTracker on the real viem', () => {
         config,
         confirmationsTimeout: 300_000,
         onTxDetailsFetched: vi.fn(),
-        onSuccess: vi.fn(),
+        onMined: vi.fn(),
         onFailure,
         onReplaced: vi.fn(),
       });
@@ -662,22 +662,22 @@ describe('evmTracker on the real viem', () => {
 
     test('a receipt a reorganization dropped goes back to waiting and is not reported as final', async () => {
       const { config } = setup({ minedAt: 12, reorgedAt: 24, minedAgainAt: 300 });
-      const onSuccess = vi.fn().mockResolvedValue(undefined);
+      const onMined = vi.fn().mockResolvedValue(undefined);
       void evmTracker({
         tx: { txKey: OLD_HASH, chainId: sepolia.id, requiredConfirmations: 3 },
         config,
         onTxDetailsFetched: vi.fn(),
-        onSuccess,
+        onMined,
         onFailure: vi.fn(),
         onReplaced: vi.fn(),
       });
 
       await pass(200);
-      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onMined).not.toHaveBeenCalled();
 
       await pass(250);
-      expect(onSuccess).toHaveBeenCalledOnce();
-      expect(onSuccess.mock.calls[0][1].blockNumber).toBe(BigInt(blockAt(300)));
+      expect(onMined).toHaveBeenCalledOnce();
+      expect(onMined.mock.calls[0][1].blockNumber).toBe(BigInt(blockAt(300)));
     });
 
     // Up to a thousand full blocks for each replaced transaction, on each wallet and server tracking one
@@ -730,6 +730,16 @@ describe('evmTracker on the real viem', () => {
       expect(tracker.onReplaced).toHaveBeenCalledOnce();
     });
 
+    test('stops background receipt polling immediately when watchedSlot detects a replacement', async () => {
+      const tracker = track({ knownUntil: 10, replacementMinedAt: 12 });
+      await pass(20);
+      expect(tracker.onReplaced).toHaveBeenCalledOnce();
+
+      const callsAfterReplaced = tracker.node.calls.length;
+      await pass(60);
+      expect(tracker.node.calls.length).toBe(callsAfterReplaced);
+    });
+
     test('a block with nothing new costs no count', async () => {
       const tracker = track({});
       await pass(120);
@@ -742,9 +752,9 @@ describe('evmTracker on the real viem', () => {
     test('a mined transaction ends once, with the watch of the nonce running beside it', async () => {
       const tracker = track({ minedAt: 50 });
       await pass(60);
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
       await pass(120);
-      expect(tracker.onSuccess).toHaveBeenCalledOnce();
+      expect(tracker.onMined).toHaveBeenCalledOnce();
     });
 
     test('the first block of the scan is read before the first lookup, with a margin', async () => {
@@ -776,7 +786,7 @@ describe('evmTracker on the real viem', () => {
         config,
         knownDetails,
         onTxDetailsFetched: vi.fn(),
-        onSuccess: vi.fn(),
+        onMined: vi.fn(),
         onFailure,
         onReplaced: vi.fn(),
       }).catch(() => 'rejected');
@@ -812,12 +822,12 @@ describe('evmTracker on the real viem', () => {
       ],
     ])('a %s onConfirmationsUpdate is caught and the count goes on', async (_, onConfirmationsUpdate) => {
       const { config } = setup({ minedAt: 12 });
-      const onSuccess = vi.fn().mockResolvedValue(undefined);
+      const onMined = vi.fn().mockResolvedValue(undefined);
       void evmTracker({
         tx: { txKey: OLD_HASH, chainId: sepolia.id, requiredConfirmations: 3 },
         config,
         onTxDetailsFetched: vi.fn(),
-        onSuccess,
+        onMined,
         onFailure: vi.fn(),
         onReplaced: vi.fn(),
         onConfirmationsUpdate,
@@ -827,7 +837,7 @@ describe('evmTracker on the real viem', () => {
 
       expect(console.warn).toHaveBeenCalled();
       // With Redis away a mined transaction went on being polled for 20 minutes
-      expect(onSuccess).toHaveBeenCalled();
+      expect(onMined).toHaveBeenCalled();
     });
 
     test('an abandoned transaction stops its tracker with no callback', async () => {
@@ -875,7 +885,7 @@ describe('evmTracker on the real viem', () => {
         tx: { txKey: OLD_HASH, chainId: sepolia.id, requiredConfirmations: 12 },
         config,
         onTxDetailsFetched: vi.fn(),
-        onSuccess: vi.fn(),
+        onMined: vi.fn(),
         onFailure: vi.fn(),
         onReplaced,
       });
@@ -1046,6 +1056,7 @@ describe('evmTrackerForStore on the real viem', () => {
 
     await pass(23 * 3600 + 60);
     expect(store.current().status).toBe(TransactionStatus.Failed);
+    expect(store.current().mightHaveLanded).toBe(true);
     expect(store.onError).toHaveBeenCalledOnce();
   });
 

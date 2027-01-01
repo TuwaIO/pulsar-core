@@ -2,9 +2,12 @@
 
 > **StarknetTransaction** = [`BaseTransaction`](/packages/pulsar-core/type-aliases/BaseTransaction.md) & `object`
 
-Defined in: [packages/pulsar-core/src/types.ts:245](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L245)
+Defined in: [packages/pulsar-core/src/types.ts:258](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L258)
 
-A Starknet transaction. Reserved for a Starknet adapter; Pulsar does not ship one.
+**`Experimental`**
+
+A Starknet transaction. Reserved for a Starknet adapter: Pulsar does not ship one, and until it does this type may
+change or be removed in a minor version.
 
 ## Type Declaration
 

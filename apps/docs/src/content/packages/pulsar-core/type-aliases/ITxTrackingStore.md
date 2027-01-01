@@ -2,7 +2,7 @@
 
 > **ITxTrackingStore**\<`T`\> = [`IInitializeTxTrackingStore`](/packages/pulsar-core/interfaces/IInitializeTxTrackingStore.md)\<`T`\> & `object`
 
-Defined in: [packages/pulsar-core/src/types.ts:652](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L652)
+Defined in: [packages/pulsar-core/src/types.ts:680](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L680)
 
 The state and actions of the store created by `createPulsarStore`.
 
@@ -69,7 +69,8 @@ The adapter, or the array of adapters.
 Restarts the trackers of all pending transactions in the pool, for example after a page reload. Pending
 transactions that fail validation are removed from the pool. A transaction already tracked is not tracked twice, so
 it is safe to call this again, as React Strict Mode does. Trackers started here have no `TrackerCallbacks`; `onTxFinished` and `subscribeTxFinished` still run
-when they finish a transaction.
+when they finish a transaction. A transaction of a chain family the store has no adapter for stays pending and is not
+tracked.
 
 #### Returns
 
@@ -84,8 +85,8 @@ A promise that resolves when all trackers have started.
 Merges transactions from a remote backend into the pool (cross-device sync). Invalid transactions are skipped
 with a warning. Pending remote transactions that are not in the pool are added and tracked. Local pending
 transactions that are terminal remotely take the remote result and are marked not pending, and a tracker running on
-them stops. While a tracker runs, a remote `Failed`, or a remote `Replaced` with no `replacedReason`, is ignored: it may
-be a server's time limit, and the chain answers through the tracker. A remote speed-up adds the new record.
+them stops. While a tracker runs, a remote `Failed`, or a remote `Replaced` with no `replacedReason` or with `unknown`, is
+ignored: it may be a server's time limit, and the chain answers through the tracker. A remote speed-up adds the new record.
 
 #### Parameters
 

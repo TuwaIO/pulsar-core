@@ -7,13 +7,14 @@
 ## 🏛️ Core Capabilities
 
 - **Transaction store:** `createPulsarStore` returns a vanilla Zustand store. Its `executeTxAction` validates the metadata, sets `initialTx` for immediate UI feedback, checks the wallet's chain, runs the `beforeTxProcess` preflight, calls your `actionFunction` to sign and submit, adds the transaction to `transactionsPool` and starts its tracker.
-- **Chain adapters:** pass one adapter or an array. Each transaction goes to the adapter whose `key` matches its `adapter` (the first adapter when none matches). Adapters implement the `TxAdapter` contract, so other chains can be added.
+- **Chain adapters:** pass one adapter or an array. Each transaction goes to the adapter whose `key` matches its `adapter`. Without one `executeTxAction` rejects before the wallet is asked, and a transaction restored from storage or a backend stays pending and is not tracked. Adapters implement the `TxAdapter` contract, so other chains can be added.
 - **Persistence and resume:** the pool is saved to `localStorage` (see Browser Storage below). After a reload, `initializeTransactionsPool` restarts the trackers of pending transactions. The pool keeps at most `maxTransactions` (default 50) by evicting the oldest finished transactions; a transaction still pending is never evicted, so the pool can hold more while many are pending. A finished transaction is dropped `retentionDays` (default 30) after it finished.
-- **Final results:** once a transaction has `Success`, `Failed` or `Replaced`, a later write cannot change its result, so a tracker that only lost sight of it cannot turn a mined transaction into a failed one. Every transaction gets one tracker, however often `initializeTransactionsPool` runs, and tabs merge what the others have saved, transaction by transaction. A finished transaction stays in the pool. After a speed-up the old record stays as `Replaced` and a new record under the new hash, linked by `replaces`, goes on to its own result with the same callbacks. `removeTxFromPool` deletes a transaction and stops its tracker.
+- **Final results:** once a transaction has `Success`, `Failed` or `Replaced`, a later write cannot change its result, so a tracker that only lost sight of it cannot turn a mined transaction into a failed one. A `Failed` transaction has `mightHaveLanded: true` when the failure does not mean that nothing went through: only some calls of its batch did, or the tracker gave up without an answer from the chain. Do not offer a Retry on it, as the operation could then happen twice. Every transaction gets one tracker, however often `initializeTransactionsPool` runs, and tabs merge what the others have saved, transaction by transaction. A finished transaction stays in the pool. After a speed-up the old record stays as `Replaced` and a new record under the new hash, linked by `replaces`, goes on to its own result with the same callbacks. `removeTxFromPool` deletes a transaction and stops its tracker.
 - **Metadata safety:** each `title` string is limited to 100 characters, each `description` string to 300 and the JSON of `payload` to 10 KB, and strings must not contain executable-like patterns (`eval(`, `Function(`, `setTimeout`/`setInterval` with a string, `javascript:`). Invalid metadata throws `PulsarTransactionValidationError` before anything runs; invalid restored or remote transactions are dropped. This is a defensive gate, not a replacement for escaping output in your UI.
-- **Remote sync:** `onRemoteCreate` sends every new transaction to your backend (for example Quasar) in the background, without its API keys, retries unconfirmed syncs later, and never delays or blocks tracking. `injectExternalPendingTxs` and `createTxInMemoryStore` bring the remote history back into the app; both drop transactions that fail validation.
+- **Remote sync:** `onRemoteCreate` sends every new transaction to your backend (for example TUWA Quasar) in the background, without its API keys, retries unconfirmed syncs later, and never delays or blocks tracking. `injectExternalPendingTxs` and `createTxInMemoryStore` bring the remote history back into the app; both drop transactions that fail validation.
 - **Transaction finished event:** the `onTxFinished` option of `createPulsarStore` and the store's `subscribeTxFinished` are called when a transaction reaches `Success`, `Failed` or `Replaced`, and again if the chain corrects a `Failed`, per open tab, so key anything with side effects on `txKey` and `status`, whatever finished it: its tracker, a tracker restarted after a page reload (which no longer has the `onSuccess`, `onError` and `onReplaced` of `executeTxAction`), or remote sync. Use them for reactions that must also happen after a reload, such as refetching balances; in React, `useTxFinished` of [`@tuwaio/pulsar-react`](https://pulsar.docs.tuwa.io/packages/pulsar-react).
-- **Selectors and React binding:** `selectAllTransactions`, `selectPendingTransactions`, `selectTxByKey` and the `…ByActiveWallet` variants; `createBoundedUseStore` turns the store into a typed React hook.
+- **Selectors:** `selectAllTransactions`, `selectPendingTransactions`, `selectTxByKey` and the `…ByActiveWallet` variants.
+- **Any framework, or none:** the store is a vanilla Zustand store, read with `getState` and `subscribe`; the package never imports React. In a React app, `createBoundedUseStore` from [`@tuwaio/pulsar-react`](https://pulsar.docs.tuwa.io/packages/pulsar-react) turns it into a typed hook.
 - **Tracker building blocks:** `initializePollingTracker` (a polling loop with consecutive-failure retries; its `pollingInterval` can be a function of the time since polling started, to poll less often over time, and with `retryForeverEveryMs` a service that cannot be reached never ends tracking) and `createTxUpdater` (keeps a tracker's copy of the transaction in sync with its store updates) for custom trackers.
 
 ---
@@ -22,10 +23,13 @@
 
 ```bash
 pnpm add @tuwaio/pulsar-core @tuwaio/orbit-core zustand immer dayjs
+
+# The EVM adapter, which the examples below use
+pnpm add @tuwaio/pulsar-evm @tuwaio/orbit-evm @wagmi/core viem
 ```
 
 > [!IMPORTANT]
-> `@tuwaio/orbit-core` (>=0.4), `zustand` (5.x), `immer` (11.x) and `dayjs` (1.x) are peer dependencies and must be installed alongside `@tuwaio/pulsar-core`. Add [`@tuwaio/pulsar-evm`](https://pulsar.docs.tuwa.io/packages/pulsar-evm) and/or [`@tuwaio/pulsar-solana`](https://pulsar.docs.tuwa.io/packages/pulsar-solana) for the chain adapters, and [`@tuwaio/pulsar-react`](https://pulsar.docs.tuwa.io/packages/pulsar-react) for React apps.
+> `@tuwaio/orbit-core` (^1.0.0), `zustand` (5.x), `immer` (11.x) and `dayjs` (1.x, from 1.11) are peer dependencies and must be installed alongside `@tuwaio/pulsar-core`. Add [`@tuwaio/pulsar-evm`](https://pulsar.docs.tuwa.io/packages/pulsar-evm) and/or [`@tuwaio/pulsar-solana`](https://pulsar.docs.tuwa.io/packages/pulsar-solana) for the chain adapters, and [`@tuwaio/pulsar-react`](https://pulsar.docs.tuwa.io/packages/pulsar-react) for React apps.
 
 ---
 
@@ -170,9 +174,9 @@ To show the remote history, `createTxInMemoryStore` (pass `isTxRemoved` of the s
 | ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The `name` you pass (unique) | `createPulsarStore` | `{ state, version }` where `state` is `transactionsPool` (every tracked transaction), `lastAddedTxKey` and `unsyncedTxKeys` (keys not yet confirmed by `onRemoteCreate`) |
 
-- The state is written on every change: when a transaction is added, updated by its tracker or removed. `initialTx`, the transaction being signed, is neither saved nor restored, so a reload during signing leaves no stale signing state (pass your own `partialize` and `merge` to change that).
+- The state is written on every change: when a transaction is added, updated by its tracker or removed, and once when a page is opened and the restore left something out. `initialTx`, the transaction being signed, is neither saved nor restored, so a reload during signing leaves no stale signing state (pass your own `partialize` and `merge` to change that).
 - In the browser the saved state is restored synchronously when the store is created, so the first client render already has the pool. Server rendering starts with an empty pool: render transaction lists on the client only. Where `localStorage` is unavailable, nothing is read or written.
-- A finished transaction (including a `Failed` one) is dropped `retentionDays` after its `finishedTimestamp` (or its `localTimestamp` when it has none), when the saved state is restored and when a transaction is added; the default is 30 days, and `retentionDays: null` keeps finished transactions without a term. Pending transactions stay until they finish. Transactions also leave the pool through the `maxTransactions` eviction and `removeTxFromPool`. `store.persist.clearStorage()` deletes the saved state.
+- A finished transaction (including a `Failed` one) is dropped `retentionDays` after its `finishedTimestamp` (or its `localTimestamp` when it has none), when the saved state is restored and when a transaction is added: from the pool, from the storage and, if it was the last one added, from `lastAddedTxKey`. The default is 30 days, and `retentionDays: null` keeps finished transactions without a term. Pending transactions stay until they finish. Transactions also leave the pool through the `maxTransactions` eviction and `removeTxFromPool`. `store.persist.clearStorage()` deletes the saved state.
 - Everything in a transaction is saved, including `payload` and, for ERC-4337, `bundlerUrl` and `pimlicoApiKey` (needed to resume tracking after a reload; a Pimlico key used in the browser is public anyway). Do not put secrets in `payload`.
 - `createTxInMemoryStore` keeps its state in memory only.
 - `${name}:removedTxKeys` holds the keys of the latest 50 transactions removed with `removeTxFromPool`, as when a person stops tracking one, so that a page load, a server's history or another tab does not bring them back. It is its own key: every tab saves the whole state, and a tab with an older copy would undo the removal. Sending the same key anew clears it.
@@ -181,7 +185,7 @@ To show the remote history, `createTxInMemoryStore` (pass `isTxRemoved` of the s
 
 ## 📚 API Reference
 
-Every export, with signatures and types generated from the source, is documented at **[pulsar.docs.tuwa.io/packages/pulsar-core](https://pulsar.docs.tuwa.io/packages/pulsar-core)**.
+Every public export, with signatures and types generated from the source, is documented at **[pulsar.docs.tuwa.io/packages/pulsar-core](https://pulsar.docs.tuwa.io/packages/pulsar-core)**. An export that is not listed there is internal to the TUWA packages and can change in a minor version.
 
 ## 📄 License
 
@@ -210,7 +214,6 @@ Licensed under the **Apache-2.0 License**. See the [LICENSE](https://github.com/
 - [BeforeTxProcess](/packages/pulsar-core/type-aliases/BeforeTxProcess.md)
 - [CheckTxTracker](/packages/pulsar-core/type-aliases/CheckTxTracker.md)
 - [EvmTransaction](/packages/pulsar-core/type-aliases/EvmTransaction.md)
-- [ExtractState](/packages/pulsar-core/type-aliases/ExtractState.md)
 - [InitialTransaction](/packages/pulsar-core/type-aliases/InitialTransaction.md)
 - [InitialTransactionParams](/packages/pulsar-core/type-aliases/InitialTransactionParams.md)
 - [ITxInMemoryStore](/packages/pulsar-core/type-aliases/ITxInMemoryStore.md)
@@ -221,7 +224,6 @@ Licensed under the **Apache-2.0 License**. See the [LICENSE](https://github.com/
 - [PulsarAdapter](/packages/pulsar-core/type-aliases/PulsarAdapter.md)
 - [SolanaTransaction](/packages/pulsar-core/type-aliases/SolanaTransaction.md)
 - [StarknetTransaction](/packages/pulsar-core/type-aliases/StarknetTransaction.md)
-- [StoreSlice](/packages/pulsar-core/type-aliases/StoreSlice.md)
 - [Transaction](/packages/pulsar-core/type-aliases/Transaction.md)
 - [TransactionPool](/packages/pulsar-core/type-aliases/TransactionPool.md)
 - [TxAdapter](/packages/pulsar-core/type-aliases/TxAdapter.md)
@@ -231,7 +233,6 @@ Licensed under the **Apache-2.0 License**. See the [LICENSE](https://github.com/
 
 ## Variables
 
-- [createBoundedUseStore](/packages/pulsar-core/variables/createBoundedUseStore.md)
 - [MAX\_TRANSACTION\_DESCRIPTION\_LENGTH](/packages/pulsar-core/variables/MAX_TRANSACTION_DESCRIPTION_LENGTH.md)
 - [MAX\_TRANSACTION\_PAYLOAD\_BYTES](/packages/pulsar-core/variables/MAX_TRANSACTION_PAYLOAD_BYTES.md)
 - [MAX\_TRANSACTION\_TITLE\_LENGTH](/packages/pulsar-core/variables/MAX_TRANSACTION_TITLE_LENGTH.md)
@@ -243,11 +244,9 @@ Licensed under the **Apache-2.0 License**. See the [LICENSE](https://github.com/
 - [createTxInMemoryStore](/packages/pulsar-core/functions/createTxInMemoryStore.md)
 - [createTxUpdater](/packages/pulsar-core/functions/createTxUpdater.md)
 - [initializePollingTracker](/packages/pulsar-core/functions/initializePollingTracker.md)
-- [initializeTxTrackingStore](/packages/pulsar-core/functions/initializeTxTrackingStore.md)
 - [selectAllTransactions](/packages/pulsar-core/functions/selectAllTransactions.md)
 - [selectAllTransactionsByActiveWallet](/packages/pulsar-core/functions/selectAllTransactionsByActiveWallet.md)
 - [selectPendingTransactions](/packages/pulsar-core/functions/selectPendingTransactions.md)
 - [selectPendingTransactionsByActiveWallet](/packages/pulsar-core/functions/selectPendingTransactionsByActiveWallet.md)
 - [selectTxByKey](/packages/pulsar-core/functions/selectTxByKey.md)
-- [validateInitialTransactionParams](/packages/pulsar-core/functions/validateInitialTransactionParams.md)
 - [validateTransaction](/packages/pulsar-core/functions/validateTransaction.md)

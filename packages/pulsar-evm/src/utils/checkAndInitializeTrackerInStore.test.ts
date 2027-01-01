@@ -135,6 +135,7 @@ describe('checkAndInitializeTrackerInStore', () => {
         status: TransactionStatus.Failed,
         pending: false,
         isError: true,
+        mightHaveLanded: true,
         error: { message: expect.stringContaining('Gelato') },
       }),
     );

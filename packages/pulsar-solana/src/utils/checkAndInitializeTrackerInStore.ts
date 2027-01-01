@@ -30,6 +30,7 @@ import { solanaTrackerForStore } from '../trackers/solanaTracker';
  * @param params.removeTxFromPool - The store's `removeTxFromPool`.
  * @param params.transactionsPool - The store's pool when tracking starts.
  * @returns A promise that resolves once polling has started.
+ * @internal
  */
 export async function checkAndInitializeTrackerInStore<T extends Transaction>({
   tx,
@@ -63,6 +64,7 @@ export async function checkAndInitializeTrackerInStore<T extends Transaction>({
         pending: false,
         isError: true,
         error: normalizeError(new Error(`Unsupported tracker type: "${tracker}"`)),
+        mightHaveLanded: true,
       });
       break;
   }

@@ -8,6 +8,23 @@
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -47,26 +64,26 @@
     }
   ],
   "peerDependencies": {
-    "@solana/kit": ">=8.2",
-    "@tuwaio/orbit-core": ">=0.6.1",
-    "@tuwaio/orbit-solana": ">=0.8",
-    "@tuwaio/pulsar-core": ">=0.12",
-    "dayjs": "1.x.x"
+    "@solana/kit": "^8.2.0",
+    "@tuwaio/orbit-core": "^1.0.0",
+    "@tuwaio/orbit-solana": "^1.0.0",
+    "@tuwaio/pulsar-core": "^1.0.0",
+    "dayjs": "^1.11.0"
   },
   "devDependencies": {
-    "@solana/kit": "^8.6.0",
-    "@tuwaio/orbit-core": "^0.6.2",
-    "@tuwaio/orbit-solana": "^0.8.0",
+    "@solana/kit": "^8.7.0",
+    "@tuwaio/orbit-core": "^1.0.0",
+    "@tuwaio/orbit-solana": "^1.0.0",
     "@tuwaio/pulsar-core": "workspace:^",
     "@wallet-standard/app": "^1.1.1",
     "@wallet-standard/ui-core": "^1.0.1",
     "@wallet-standard/ui-registry": "^1.1.1",
     "dayjs": "^1.11.23",
-    "immer": "^11.2.10",
-    "jsdom": "^31.0.1",
+    "immer": "^11.2.15",
+    "jsdom": "^31.3.0",
     "tsup": "^9.0.0",
     "typescript": "6.0.3",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "zustand": "^5.1.0"
   }
 }
