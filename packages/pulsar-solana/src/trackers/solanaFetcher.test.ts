@@ -322,6 +322,22 @@ describe('solanaFetcher', () => {
     expect(callbacks.onFailure).not.toHaveBeenCalled();
   });
 
+  test('never fails a confirmed (err: null) transaction on the one-hour localTimestamp timeout', async () => {
+    getSignatureStatuses.mockResolvedValue({
+      value: [{ slot: 10n, confirmations: 12n, err: null, confirmationStatus: 'confirmed' }],
+    });
+    getTransaction.mockResolvedValue(txDetails);
+    const callbacks = createCallbacks();
+
+    await solanaFetcher({ tx: createTx({ localTimestamp: dayjs().subtract(2, 'hour').unix() }), ...callbacks });
+
+    expect(callbacks.onIntervalTick).toHaveBeenCalledWith(
+      expect.objectContaining({ slot: 10, confirmations: 12, confirmationStatus: 'confirmed', err: null }),
+    );
+    expect(callbacks.onFailure).not.toHaveBeenCalled();
+    expect(callbacks.stopPolling).not.toHaveBeenCalled();
+  });
+
   test('reports the confirmed status even before the details are available', async () => {
     getSignatureStatuses.mockResolvedValue({
       value: [{ slot: 10n, confirmations: 1n, err: null, confirmationStatus: 'confirmed' }],

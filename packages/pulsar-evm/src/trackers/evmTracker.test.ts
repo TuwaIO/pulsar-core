@@ -69,19 +69,19 @@ describe('evmTracker Unit Tests', () => {
       return receipt;
     });
     const onReplaced = vi.fn();
-    const onSuccess = vi.fn();
+    const onMined = vi.fn();
 
     await evmTracker({
       tx: { txKey: hash, chainId: sepolia.id },
       config,
       onTxDetailsFetched: vi.fn(),
-      onSuccess,
+      onMined,
       onFailure: vi.fn(),
       onReplaced,
     });
 
     expect(onReplaced).not.toHaveBeenCalled();
-    expect(onSuccess).toHaveBeenCalledOnce();
+    expect(onMined).toHaveBeenCalledOnce();
   });
 
   let baseTrackerParams: EVMTrackerParams;
@@ -112,7 +112,7 @@ describe('evmTracker Unit Tests', () => {
     baseTrackerParams = {
       onTxDetailsFetched: vi.fn(),
       onInitialize: vi.fn(),
-      onSuccess: vi.fn(),
+      onMined: vi.fn(),
       onFailure: vi.fn(),
       onReplaced: vi.fn(),
       onConfirmationsUpdate: vi.fn(),
@@ -150,26 +150,57 @@ describe('evmTracker Unit Tests', () => {
     expect(baseTrackerParams.onTxDetailsFetched).toHaveBeenCalledWith(mockTxDetails);
   });
 
-  test('should call onSuccess for a successfully mined transaction', async () => {
+  test('should call onMined for a successfully mined transaction', async () => {
     const mockReceipt = { status: 'success', transactionHash: baseTrackerParams.tx.txKey } as TransactionReceipt;
     viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
 
     await evmTracker(baseTrackerParams);
 
-    expect(baseTrackerParams.onSuccess).toHaveBeenCalledWith(mockTxDetails, mockReceipt, expect.anything());
+    expect(baseTrackerParams.onMined).toHaveBeenCalledWith(mockTxDetails, mockReceipt, expect.anything());
     expect(baseTrackerParams.onFailure).not.toHaveBeenCalled();
   });
 
-  test('should call onSuccess even for a reverted transaction', async () => {
+  test('should call onMined even for a reverted transaction', async () => {
     const mockReceipt = { status: 'reverted', transactionHash: baseTrackerParams.tx.txKey } as TransactionReceipt;
     viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
 
     await evmTracker(baseTrackerParams);
 
-    // `onSuccess` is called because the transaction was successfully mined, even if it reverted.
+    // `onMined` is called because the transaction was successfully mined, even if it reverted.
     // The status 'reverted' is handled within the callback.
-    expect(baseTrackerParams.onSuccess).toHaveBeenCalledWith(mockTxDetails, mockReceipt, expect.anything());
+    expect(baseTrackerParams.onMined).toHaveBeenCalledWith(mockTxDetails, mockReceipt, expect.anything());
     expect(baseTrackerParams.onFailure).not.toHaveBeenCalled();
+  });
+
+  // Heard of only once the transaction is mined, the missing callback would reach onFailure, and an app without types that
+  // still gives the name of 0.x would tell its user that a transaction which went through had failed
+  test('refuses to start without onMined, and names what it was called before', async () => {
+    const onSuccess = vi.fn();
+    const params = { ...baseTrackerParams, onMined: undefined, onSuccess } as unknown as EVMTrackerParams;
+
+    await expect(evmTracker(params)).rejects.toThrow(/onMined.*onSuccess/);
+
+    for (const callback of [onSuccess, baseTrackerParams.onInitialize, baseTrackerParams.onFailure]) {
+      expect(callback).not.toHaveBeenCalled();
+    }
+    expect(viemActions.getTransaction).not.toHaveBeenCalled();
+    expect(viemActions.getBlockNumber).not.toHaveBeenCalled();
+  });
+
+  test('should pass an error of onMined to onFailure, and end only after onMined has', async () => {
+    viemActions.waitForTransactionReceipt.mockResolvedValue({ status: 'success' } as TransactionReceipt);
+    const error = new Error('The database did not answer');
+    let ended = false;
+    const onMined = async () => {
+      await Promise.resolve();
+      ended = true;
+      throw error;
+    };
+
+    await evmTracker({ ...baseTrackerParams, onMined });
+
+    expect(ended).toBe(true);
+    expect(baseTrackerParams.onFailure).toHaveBeenCalledExactlyOnceWith(error);
   });
 
   test('should call onFailure if getTransaction rejects after all retries', async () => {
@@ -194,7 +225,7 @@ describe('evmTracker Unit Tests', () => {
     expect(viemActions.getTransaction).not.toHaveBeenCalled();
   });
 
-  test('should call onReplaced and not onSuccess when a transaction is replaced', async () => {
+  test('should call onReplaced and not onMined when a transaction is replaced', async () => {
     const replacementData = {
       reason: 'repriced' as const,
       transaction: { hash: '0xnewHash' as Hex },
@@ -205,7 +236,7 @@ describe('evmTracker Unit Tests', () => {
     viemActions.waitForTransactionReceipt.mockImplementation(async (_client, { onReplaced }) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       onReplaced?.(replacementData as any);
-      // The promise resolves, but our tracker's internal flag prevents onSuccess from being called.
+      // The promise resolves, but our tracker's internal flag prevents onMined from being called.
       return { status: 'success' } as TransactionReceipt;
     });
 
@@ -213,10 +244,10 @@ describe('evmTracker Unit Tests', () => {
 
     expect(baseTrackerParams.onReplaced).toHaveBeenCalledTimes(1);
     expect(baseTrackerParams.onReplaced).toHaveBeenCalledWith(replacementData);
-    expect(baseTrackerParams.onSuccess).not.toHaveBeenCalled();
+    expect(baseTrackerParams.onMined).not.toHaveBeenCalled();
   });
 
-  test('should wait for required confirmations before calling onSuccess', async () => {
+  test('should wait for required confirmations before calling onMined', async () => {
     vi.useFakeTimers();
     const mockReceipt = { status: 'success', transactionHash: baseTrackerParams.tx.txKey } as TransactionReceipt;
     viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
@@ -246,9 +277,25 @@ describe('evmTracker Unit Tests', () => {
     expect(baseTrackerParams.onConfirmationsUpdate).toHaveBeenCalledWith(1);
     expect(baseTrackerParams.onConfirmationsUpdate).toHaveBeenCalledWith(2);
     expect(baseTrackerParams.onConfirmationsUpdate).toHaveBeenCalledWith(3);
-    expect(baseTrackerParams.onSuccess).toHaveBeenCalled();
+    expect(baseTrackerParams.onMined).toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  test.each([`eip155:${sepolia.id}`, String(sepolia.id)])(
+    'normalizes string chainId %s via toEvmChainId when looking up the viem client',
+    async (stringChainId) => {
+      const mockReceipt = { status: 'success', transactionHash: baseTrackerParams.tx.txKey } as TransactionReceipt;
+      viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
+
+      await evmTracker({
+        ...baseTrackerParams,
+        tx: { ...baseTrackerParams.tx, chainId: stringChainId },
+      });
+
+      expect(baseTrackerParams.onMined).toHaveBeenCalledWith(mockTxDetails, mockReceipt, expect.anything());
+      expect(baseTrackerParams.onFailure).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // =================================================================================================
@@ -465,6 +512,8 @@ describe('evmTrackerForStore Unit Tests - TrackerCallbacks', () => {
         pending: false,
       }),
     );
+    // A revert moved nothing: a Retry is right
+    expect(vi.mocked(updateTxParams).mock.lastCall?.[1]).not.toHaveProperty('mightHaveLanded');
   });
 
   test('should update transaction status to Replaced via updateTxParams', async () => {
@@ -529,4 +578,26 @@ describe('evmTrackerForStore Unit Tests - TrackerCallbacks', () => {
     );
     vi.useRealTimers();
   });
+
+  test.each([`eip155:${sepolia.id}`, String(sepolia.id)])(
+    'normalizes string chainId %s in evmTrackerForStore before checking wagmi config',
+    async (stringChainId) => {
+      const mockReceipt = { status: 'success', blockNumber: 1n } as TransactionReceipt;
+      viemActions.waitForTransactionReceipt.mockResolvedValue(mockReceipt);
+
+      const onSuccess = vi.fn();
+      const updateTxParams = vi.fn() as unknown as ITxTrackingStore<Transaction>['updateTxParams'];
+      const tx = { ...createMockTx(), chainId: stringChainId };
+
+      await evmTrackerForStore({
+        tx,
+        config,
+        updateTxParams,
+        transactionsPool: { [mockTxKey]: tx },
+        onSuccess,
+      });
+
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    },
+  );
 });

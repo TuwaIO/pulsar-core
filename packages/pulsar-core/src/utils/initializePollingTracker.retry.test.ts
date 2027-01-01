@@ -88,6 +88,25 @@ describe('initializePollingTracker with retryForeverEveryMs', () => {
     expect(onFailure).toHaveBeenCalledOnce();
   });
 
+  // A schedule slows down to spare the service: refused, it would be asked five times as often as when it answers
+  it('does not ask a service that fails more often than one that answers', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error('429'));
+
+    initializePollingTracker({
+      tx: { txKey: 'task-slow', pending: true },
+      fetcher,
+      onSuccess: vi.fn(),
+      onFailure: vi.fn(),
+      pollingInterval: 300_000,
+      maxRetries: 2,
+      retryForeverEveryMs: 60_000,
+    });
+
+    await vi.advanceTimersByTimeAsync(5 * 300_000);
+
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  });
+
   it('a final error ends tracking at once, also with retryForeverEveryMs', async () => {
     const onFailure = vi.fn();
     const fetcher = vi.fn().mockRejectedValue(new FinalPollingError('This chain has no such service.'));
@@ -120,6 +139,21 @@ describe('initializePollingTracker with retryForeverEveryMs', () => {
 
     expect(fetcher).toHaveBeenCalledOnce();
     expect(onSuccess).toHaveBeenCalledOnce();
+  });
+
+  it('logs a failed check by the name of its error alone', async () => {
+    const failed = Object.assign(new Error('HTTP request failed.\n\nURL: https://rpc.example/v2/0123456789abcdef'), {
+      name: 'HttpRequestError',
+    });
+    const fetcher = vi.fn().mockRejectedValueOnce(failed).mockRejectedValue('no answer');
+    initializePollingTracker({ tx, fetcher, onSuccess: vi.fn(), onFailure: vi.fn(), pollingInterval: 1000 });
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['Polling fetcher for txKey 0x1 threw an error: HttpRequestError.'],
+      ['Polling fetcher for txKey 0x1 threw an error: Unknown.'],
+    ]);
   });
 
   it('a rejecting callback is logged, not left unhandled', async () => {

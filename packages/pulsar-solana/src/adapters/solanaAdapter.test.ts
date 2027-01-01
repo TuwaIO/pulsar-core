@@ -121,6 +121,21 @@ describe('pulsarSolanaAdapter', () => {
     } as never);
     for (const call of updateTxParams.mock.calls) expect(call[1]).not.toHaveProperty('rpcUrl');
   });
+
+  test('ends a transaction it has no tracker for, and says it might have landed: nobody has looked', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const updateTxParams = vi.fn();
+    await adapter.checkAndInitializeTrackerInStore({
+      tx: { adapter: OrbitAdapter.SOLANA, txKey: 'sig', tracker: TransactionTracker.Safe, pending: true } as never,
+      transactionsPool: {},
+      updateTxParams,
+      removeTxFromPool: vi.fn(),
+    } as never);
+    expect(updateTxParams).toHaveBeenCalledExactlyOnceWith(
+      'sig',
+      expect.objectContaining({ status: 'Failed', pending: false, mightHaveLanded: true }),
+    );
+  });
 });
 
 describe('pulsarSolanaAdapter.retryTxAction', () => {

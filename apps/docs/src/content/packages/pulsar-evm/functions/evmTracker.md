@@ -2,7 +2,7 @@
 
 > **evmTracker**(`params`): `Promise`\<`void`\>
 
-Defined in: [trackers/evmTracker.ts:205](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/evmTracker.ts#L205)
+Defined in: [trackers/evmTracker.ts:207](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/trackers/evmTracker.ts#L207)
 
 Tracks a standard EVM transaction by its hash, without a store. Use it to track transactions in your own state or on
 a server.
@@ -19,14 +19,15 @@ Steps (all RPC calls go through the wagmi client of `tx.chainId`):
    [readNonceSlot](/packages/pulsar-evm/functions/readNonceSlot.md) and reports a replacement it finds.
 4. If `requiredConfirmations` is above 1, polls `getTransactionConfirmations` every 5 s until it is reached, reading the
    receipt again each time, so one a reorganization dropped goes back to waiting. `confirmationsTimeout` limits this wait.
-5. Awaits `onSuccess`, also for reverted transactions.
+5. Awaits `onMined`, for a reverted transaction too.
 
 Reading the nonce between attempts is what makes a replacement visible at all: viem remembers the transaction only
 inside one call, a new call must fetch it by hash, and a node stops returning the hash once the replacement reaches
 its mempool. viem then skips the block scan for good, and a block mined between two calls is never read. Do not go
 back to one long call either: a slow transaction would fail when it ends.
 
-An error thrown by `onSuccess` is passed to `onFailure`.
+An error thrown by `onMined` is passed to `onFailure`. Without `onMined` nothing starts: the promise rejects with a
+`TypeError`.
 
 ## Parameters
 
@@ -49,7 +50,7 @@ await evmTracker({
   config: wagmiConfig,
   tx: { txKey: hash, chainId: 1, requiredConfirmations: 2 },
   onTxDetailsFetched: (details) => console.log('Nonce', details.nonce),
-  onSuccess: async (_details, receipt) => console.log('Mined with status', receipt.status),
+  onMined: async (_details, receipt) => console.log('Mined with status', receipt.status),
   onReplaced: (replacement) => console.log('Replaced by', replacement.transaction.hash),
   onFailure: (error) => console.error('Tracking failed', error),
 });

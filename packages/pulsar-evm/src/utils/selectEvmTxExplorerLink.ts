@@ -10,7 +10,7 @@ import { gnosisSafeLinksHelper } from './safeConstants';
 
 /**
  * Builds the URL of a transaction page:
- * - Safe transactions link to the transaction in the Safe web app ({@link gnosisSafeLinksHelper}).
+ * - Safe transactions link to the transaction in the Safe web app.
  * - Other transactions link to `<explorer>/tx/<hash>` on the default block explorer of the chain in `chains`, where
  *   `<hash>` is `replacedTxHash`, else `hash`, else `txKey`. Before an ERC-4337 UserOperation is bundled, this is the
  *   `userOpHash`, which block explorers do not know. An EIP-5792 call batch has no link until the transaction that

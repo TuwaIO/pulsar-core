@@ -40,16 +40,12 @@ export class PulsarTransactionValidationError extends Error {
 }
 
 /**
- * Validates the metadata passed to `executeTxAction` before anything else runs.
- *
- * Each `title` string must be at most {@link MAX_TRANSACTION_TITLE_LENGTH} characters and each `description` string at
- * most {@link MAX_TRANSACTION_DESCRIPTION_LENGTH}. `payload` must be JSON-serializable and at most
- * {@link MAX_TRANSACTION_PAYLOAD_BYTES} bytes as UTF-8 JSON. Strings (including payload keys) must not match
- * executable-like patterns: `eval(`, `Function(`, `setTimeout`/`setInterval` with a string argument, and `javascript:`.
- * This is a defensive gate, not a replacement for escaping output in the UI.
+ * Validates the metadata passed to `executeTxAction` before anything else runs, by the rules of
+ * {@link validateTransaction}.
  *
  * @param params - The transaction metadata.
  * @throws {@link PulsarTransactionValidationError} for the first field that breaks a rule.
+ * @internal
  */
 export function validateInitialTransactionParams(params: Omit<InitialTransactionParams, 'actionFunction'>): void {
   validateTextField({
@@ -66,9 +62,14 @@ export function validateInitialTransactionParams(params: Omit<InitialTransaction
 }
 
 /**
- * Validates the title, description and payload of a complete transaction with the rules of
- * {@link validateInitialTransactionParams}. Used by `addTxToPool`, `initializeTransactionsPool` and
- * `injectExternalPendingTxs`.
+ * Validates the title, description and payload of a transaction, as `addTxToPool`, `initializeTransactionsPool` and
+ * `injectExternalPendingTxs` do, and `executeTxAction` before anything else runs.
+ *
+ * Each `title` string must be at most {@link MAX_TRANSACTION_TITLE_LENGTH} characters and each `description` string at
+ * most {@link MAX_TRANSACTION_DESCRIPTION_LENGTH}. `payload` must be JSON-serializable and at most
+ * {@link MAX_TRANSACTION_PAYLOAD_BYTES} bytes as UTF-8 JSON. Strings (including payload keys) must not match
+ * executable-like patterns: `eval(`, `Function(`, `setTimeout`/`setInterval` with a string argument, and `javascript:`.
+ * This is a defensive gate, not a replacement for escaping output in the UI.
  *
  * @template T - The application transaction type.
  * @param tx - The transaction.

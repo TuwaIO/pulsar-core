@@ -8,6 +8,10 @@
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
   "exports": {
     ".": {
       "import": {
@@ -73,12 +77,12 @@
     }
   ],
   "peerDependencies": {
-    "@tuwaio/orbit-core": ">=0.6.1",
-    "@tuwaio/orbit-evm": ">=0.3",
-    "@tuwaio/pulsar-core": ">=0.12",
+    "@tuwaio/orbit-core": "^1.0.0",
+    "@tuwaio/orbit-evm": "^1.0.0",
+    "@tuwaio/pulsar-core": "^1.0.0",
     "@wagmi/core": "3.x.x",
-    "dayjs": "1.x.x",
-    "viem": "2.x.x"
+    "dayjs": "^1.11.0",
+    "viem": "^2.38.0"
   },
   "peerDependenciesMeta": {
     "@tuwaio/orbit-evm": {
@@ -89,18 +93,18 @@
     }
   },
   "devDependencies": {
-    "@tuwaio/orbit-core": "^0.6.2",
-    "@tuwaio/orbit-evm": "^0.4.3",
+    "@tuwaio/orbit-core": "^1.0.0",
+    "@tuwaio/orbit-evm": "^1.0.0",
     "@tuwaio/pulsar-core": "workspace:^",
-    "@wagmi/core": "^3.6.9",
+    "@wagmi/core": "^3.6.10",
     "dayjs": "^1.11.23",
     "dotenv": "^18.0.10",
-    "immer": "^11.2.10",
-    "jsdom": "^31.0.1",
+    "immer": "^11.2.15",
+    "jsdom": "^31.3.0",
     "tsup": "^9.0.0",
     "typescript": "6.0.3",
-    "viem": "^2.57.20",
-    "vitest": "^5.1.0",
+    "viem": "^2.58.14",
+    "vitest": "^5.1.2",
     "zustand": "^5.1.0"
   }
 }

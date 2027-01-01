@@ -20,8 +20,9 @@ import {
   TransactionStatus,
   TransactionTracker,
 } from '../types';
-import { keepsItsResult, mergeTabPools } from '../utils/mergeTabPools';
+import { keepsItsResult, mergeTabPools, provesNothing } from '../utils/mergeTabPools';
 import { normalizeRemoteTx } from '../utils/normalizeRemoteTx';
+import { RESULT_FIELDS } from '../utils/resultFields';
 import { DEFAULT_RETENTION_DAYS, evictedTransactionKeys, expiredTransactionKeys } from '../utils/transactionRetention';
 import { validateInitialTransactionParams, validateTransaction } from '../utils/transactionValidation';
 import { createTxFinishedNotifier, isFinishedStatus } from '../utils/txFinished';
@@ -45,15 +46,21 @@ function withoutFailingSaves<S>(storage: PersistStorage<S> | undefined): Persist
   };
 }
 
+/** The key of the transaction added last, while the pool has it: past its term, the record takes its key along. */
+const lastKeyIn = (pool: object, lastAddedTxKey?: string) =>
+  lastAddedTxKey && lastAddedTxKey in pool ? lastAddedTxKey : undefined;
+
 /**
  * Creates the Pulsar transaction store: a vanilla Zustand store (use it from any framework, or bind it to React with
- * `createBoundedUseStore`) that runs transactions through chain adapters and tracks them in the background.
+ * `createBoundedUseStore` of `@tuwaio/pulsar-react`) that runs transactions through chain adapters and tracks them in the
+ * background.
  *
  * Side effects: the state is saved with Zustand's `persist` middleware under the key `name`, by default in
  * `localStorage`, on every change: `transactionsPool`, `lastAddedTxKey` and `unsyncedTxKeys`. A finished transaction
  * is kept for `retentionDays` (30 by default) and at most `maxTransactions` are kept. `initialTx` is neither
  * saved nor restored (pass your own `partialize` and `merge` to change that). In the browser the saved state is
- * restored synchronously when the store is created. Where
+ * restored synchronously when the store is created, and saved again at once when the restore left something out, such as
+ * a finished transaction past its term: it goes from the storage too. Where
  * `localStorage` is not available (server rendering), nothing is read or written and Zustand logs a warning on
  * updates. Creating the store starts no tracker: call `initializeTransactionsPool` on the client. Later, a storage event
  * starts trackers for the pending transactions of another tab, which means RPC requests from this tab too.
@@ -72,8 +79,8 @@ function withoutFailingSaves<S>(storage: PersistStorage<S> | undefined): Persist
  * `@tuwaio/pulsar-evm` or `pulsarSolanaAdapter` from `@tuwaio/pulsar-solana`.
  * @param params.maxTransactions - Maximum number of transactions in the pool. Defaults to 50.
  * @param params.retentionDays - Days a finished transaction stays in the pool, from its `finishedTimestamp`: expired
- *   ones are dropped when the saved state is restored and when a transaction is added. `null` keeps them without a
- *   term. Defaults to 30.
+ *   ones are dropped, from the storage too, when the saved state is restored and when a transaction is added. `null`
+ *   keeps them without a term. Defaults to 30.
  * @param params.onRemoteCreate - Remote sync callback (see `SyncCallbacks`).
  * @param params.beforeTxProcess - Global preflight callback (see `BeforeTxProcess`).
  * @param params.abortOnTxError - Whether a `beforeTxProcess` error aborts the transaction. Defaults to `true`.
@@ -102,7 +109,19 @@ export function createPulsarStore<T extends Transaction>({
   abortOnTxError,
   onTxFinished,
   ...options
-}: PulsarAdapter<T> & PersistOptions<ITxTrackingStore<T>>) {
+}: PulsarAdapter<T> & PersistOptions<ITxTrackingStore<T>>): StoreApi<ITxTrackingStore<T>> & {
+  // Written out, the type holds with every zustand 5. Left to the compiler, it names an argument of `PersistOptions` that
+  // came with 5.0.8, and an app on an older one reads an error in this package, or `any` for the options
+  persist: {
+    setOptions: (options: Partial<PersistOptions<ITxTrackingStore<T>>>) => void;
+    clearStorage: () => void;
+    rehydrate: () => Promise<void>;
+    hasHydrated: () => boolean;
+    onHydrate: (fn: (state: ITxTrackingStore<T>) => void) => () => void;
+    onFinishHydration: (fn: (state: ITxTrackingStore<T>) => void) => () => void;
+    getOptions: () => Partial<PersistOptions<ITxTrackingStore<T>>>;
+  };
+} {
   // Listeners of the "transaction finished" event live in memory: functions cannot be saved with the pool
   const txFinished = createTxFinishedNotifier<T>(onTxFinished);
 
@@ -110,11 +129,17 @@ export function createPulsarStore<T extends Transaction>({
   // the first one's timer stops it. A key leaves with the final status or the removal of its transaction, as trackers of
   // a polling kind resolve as soon as they start, and the same key can come back (a Safe proposes the same hash again).
   const trackedTxKeys = new Set<string>();
-  const startTracker = async (txKey: string, start: () => Promise<void> | void) => {
+  // Trackers that exit early without starting a watcher or poller (e.g. unconfigured chain) call this so the key
+  // does not stay trapped in trackedTxKeys and block remote/tab healing or a later initializeTransactionsPool().
+  const releaseTrackedTx = (txKey: string) => {
+    trackedTxKeys.delete(txKey);
+  };
+  const startTracker = async (txKey: string, start: () => Promise<boolean | void> | boolean | void) => {
     if (trackedTxKeys.has(txKey)) return;
     trackedTxKeys.add(txKey);
     try {
-      await start();
+      const started = await start();
+      if (started === false) trackedTxKeys.delete(txKey);
     } catch (error) {
       trackedTxKeys.delete(txKey);
       throw error;
@@ -152,25 +177,31 @@ export function createPulsarStore<T extends Transaction>({
     onReplaced: (newTx, oldTx) => runCallback(txKey, 'onReplaced', newTx, oldTx),
   });
 
-  const startRestored = (tx: T) =>
-    startTracker(tx.txKey, () =>
-      selectAdapterByKey({ adapterKey: tx.adapter, adapter })?.checkAndInitializeTrackerInStore({
+  const startRestored = (tx: T) => {
+    const foundAdapter = selectAdapterByKey({ adapterKey: tx.adapter, adapter });
+    if (!foundAdapter) return Promise.resolve();
+    return startTracker(tx.txKey, () =>
+      foundAdapter.checkAndInitializeTrackerInStore({
         tx,
+        releaseTrackedTx,
         ...callbacksOf(tx.txKey),
         ...store.getState(),
       }),
     ).catch((error: unknown) => {
       console.error(`[Pulsar] Could not track ${tx.txKey}:`, error);
     });
+  };
 
   /**
    * A speed-up is the same operation under a new hash: the old record ends as `Replaced`, and a new record goes on to the
    * result, linked by `replaces`, with the callbacks of the old one. Only for `repriced`: a cancel or another transaction in
    * the nonce is not this operation, and "Success" on a transfer of nothing to oneself would be false.
    */
-  const followSpeedUp = (replaced: T) => {
+  const followSpeedUp = (replaced: T, visited = new Set<string>()) => {
     const { replacedTxHash, replacedReason } = replaced as unknown as EvmTransaction;
     if (replaced.status !== TransactionStatus.Replaced || replacedReason !== 'repriced' || !replacedTxHash) return;
+    if (visited.has(replaced.txKey)) return;
+    visited.add(replaced.txKey);
 
     const entry = trackerCallbacks.get(replaced.txKey);
     if (entry) trackerCallbacks.set(replacedTxHash, { callbacks: entry.callbacks, called: new Set() });
@@ -178,24 +209,28 @@ export function createPulsarStore<T extends Transaction>({
     const before = store.getState();
     const known = before.transactionsPool[replacedTxHash] as EvmTransaction | undefined;
 
-    // A reorganization brought the original back in place of its replacement: the two would be replaced by each other, and
-    // no record would say the money moved. The original is pending again.
-    if (known?.status === TransactionStatus.Replaced && known.replacedTxHash === replaced.txKey) {
+    // Detect any 2-tx or 3+ replacement cycle (e.g. from a chain reorg or merged history) so followSpeedUp
+    // never recurses infinitely; reopen the target transaction as pending instead.
+    const closesReplacementCycle = (start: EvmTransaction | undefined): boolean => {
+      const seen = new Set<string>(visited);
+      let cursor = start;
+      while (cursor?.status === TransactionStatus.Replaced && cursor.replacedTxHash) {
+        if (seen.has(cursor.replacedTxHash)) return true;
+        seen.add(cursor.replacedTxHash);
+        cursor = before.transactionsPool[cursor.replacedTxHash] as EvmTransaction | undefined;
+      }
+      return false;
+    };
+
+    // A reorganization brought an earlier transaction back in place of its replacement: the cycle would leave every
+    // record marked Replaced with none tracking the outcome. The target is pending again.
+    if (closesReplacementCycle(known)) {
       store.setState(
         produce(before, (draft) => {
           const reopened = draft.transactionsPool[replacedTxHash] as EvmTransaction | undefined;
           if (!reopened) return;
+          for (const field of RESULT_FIELDS) delete reopened[field as keyof typeof reopened];
           reopened.pending = true;
-          for (const field of [
-            'status',
-            'isError',
-            'error',
-            'finishedTimestamp',
-            'replacedTxHash',
-            'replacedReason',
-          ] as const) {
-            delete reopened[field];
-          }
         }),
       );
       const tx = store.getState().transactionsPool[replacedTxHash];
@@ -222,7 +257,7 @@ export function createPulsarStore<T extends Transaction>({
       if (known.pending && !trackedTxKeys.has(replacedTxHash)) void startRestored(known as unknown as T);
       else if (!known.pending) {
         // Sped up again already: the callbacks go on to the last record, or nothing calls them with the real result
-        followSpeedUp(known as unknown as T);
+        followSpeedUp(known as unknown as T, visited);
         deliverResult(known as unknown as T);
       }
       return;
@@ -237,11 +272,7 @@ export function createPulsarStore<T extends Transaction>({
       // It is in a block: this is how a record says so, and why speed-up and cancel are not offered on it
       confirmations: 1,
     } as unknown as T & Partial<EvmTransaction>;
-    for (const field of ['status', 'isError', 'error', 'finishedTimestamp', 'syncStatus'] as const) {
-      delete next[field as keyof typeof next];
-    }
-    delete next.replacedTxHash;
-    delete next.replacedReason;
+    for (const field of [...RESULT_FIELDS, 'syncStatus'] as const) delete next[field as keyof typeof next];
 
     // A record that never went to the backend has no row there to continue, such as a payment handed over from a checkout
     try {
@@ -285,6 +316,9 @@ export function createPulsarStore<T extends Transaction>({
     deliverResult(tx);
     txFinished.notify(tx);
   };
+
+  // Whether the storage still holds something the last restore left out of the pool
+  let leftOut = false;
 
   const store = createStore<ITxTrackingStore<T>>()(
     persist(
@@ -335,10 +369,12 @@ export function createPulsarStore<T extends Transaction>({
                 adapterKey: tx.adapter,
                 adapter,
               });
+              if (!foundAdapter) return Promise.resolve();
               // Delegate tracker initialization to the appropriate adapter
               return startTracker(tx.txKey, () =>
-                foundAdapter?.checkAndInitializeTrackerInStore({
+                foundAdapter.checkAndInitializeTrackerInStore({
                   tx,
+                  releaseTrackedTx,
                   ...callbacksOf(tx.txKey),
                   ...get(),
                 }),
@@ -387,24 +423,31 @@ export function createPulsarStore<T extends Transaction>({
                     ? localTx.pending
                     : localTx?.status !== remoteTx.status && !keepsItsResult(localTx?.status, remoteTx.status);
                 if (localTx && correctable && isFinishedStatus(remoteTx.status)) {
-                  // A server's Failed can be its own time limit, and its Replaced may not say why, when a speed-up is what
-                  // decides whether a new record follows. While this page's tracker runs, the chain answers
-                  const remoteReason = (remoteTx as unknown as EvmTransaction).replacedReason;
-                  const provesNothing =
-                    remoteTx.status === TransactionStatus.Failed ||
-                    (remoteTx.status === TransactionStatus.Replaced && !remoteReason);
-                  if (provesNothing && (trackedTxKeys.has(remoteTx.txKey) || isFinishedStatus(localTx.status))) return;
+                  // While this page's tracker runs, the chain answers: a speed-up also decides whether a new record follows
+                  if (
+                    provesNothing(remoteTx) &&
+                    (trackedTxKeys.has(remoteTx.txKey) || isFinishedStatus(localTx.status))
+                  )
+                    return;
                   finishedTxKeys.push(remoteTx.txKey);
-                  if (remoteTx.status === TransactionStatus.Success) {
-                    localTx.isError = false;
-                    delete localTx.error;
-                  }
                   localTx.status = remoteTx.status;
                   localTx.pending = false;
                   if (remoteTx.txKey) localTx.txKey = remoteTx.txKey;
                   if (remoteTx.finishedTimestamp) localTx.finishedTimestamp = remoteTx.finishedTimestamp;
-                  if (remoteTx.isError !== undefined) localTx.isError = remoteTx.isError;
-                  if (remoteTx.error) localTx.error = remoteTx.error;
+                  if (remoteTx.status === TransactionStatus.Success) {
+                    // Never copy stale error fields from a remote row onto a confirmed Success record.
+                    localTx.isError = false;
+                    delete localTx.error;
+                  } else {
+                    // Clear stale error flags and error payloads from a healed local Failed record
+                    // unless the remote terminal record itself reports an error.
+                    localTx.isError = Boolean(remoteTx.isError);
+                    if (remoteTx.error) localTx.error = remoteTx.error;
+                    else delete localTx.error;
+                  }
+                  if (remoteTx.status === TransactionStatus.Failed && remoteTx.mightHaveLanded) {
+                    localTx.mightHaveLanded = true;
+                  } else delete localTx.mightHaveLanded;
                   const remote = remoteTx as unknown as EvmTransaction;
                   const local = localTx as unknown as EvmTransaction;
                   if (remote.hash) local.hash = remote.hash;
@@ -425,10 +468,12 @@ export function createPulsarStore<T extends Transaction>({
             await Promise.all(
               txsToTrack.map((tx) => {
                 const foundAdapter = selectAdapterByKey({ adapterKey: tx.adapter, adapter });
+                if (!foundAdapter) return Promise.resolve();
 
                 return startTracker(tx.txKey, () =>
-                  foundAdapter?.checkAndInitializeTrackerInStore({
+                  foundAdapter.checkAndInitializeTrackerInStore({
                     tx,
+                    releaseTrackedTx,
                     ...callbacksOf(tx.txKey),
                     // Pass the fresh state after the synchronous set above
                     ...get(),
@@ -580,6 +625,7 @@ export function createPulsarStore<T extends Transaction>({
             await startTracker(finalTxKey, () =>
               foundAdapter.checkAndInitializeTrackerInStore({
                 tx,
+                releaseTrackedTx,
                 ...callbacksOf(finalTxKey),
                 ...get(),
               }),
@@ -632,11 +678,28 @@ export function createPulsarStore<T extends Transaction>({
             delete transactionsPool[key];
             if (unsyncedTxKeys) delete unsyncedTxKeys[key];
           }
-          return { ...merged, transactionsPool, unsyncedTxKeys };
+          const lastAddedTxKey = lastKeyIn(transactionsPool, merged.lastAddedTxKey);
+          leftOut =
+            lastAddedTxKey !== merged.lastAddedTxKey ||
+            Object.entries(merged.transactionsPool ?? {}).some(([key, tx]) => transactionsPool[key] !== tx);
+          return { ...merged, transactionsPool, unsyncedTxKeys, lastAddedTxKey };
         },
       },
     ),
   );
+
+  // A page that is only opened changes nothing, so what the restore left out would lie in the storage until the next
+  // transaction. Saved once, right after it was read: nothing another tab has written is lost. A server opens no page
+  if (typeof window !== 'undefined') {
+    const saveTheRest = () => {
+      if (!leftOut) return;
+      leftOut = false;
+      (store as StoreApi<ITxTrackingStore<T>>).setState({});
+    };
+    saveTheRest();
+    // A storage that answers later, or an app that restores the state itself. Without a storage there is no `persist`
+    store.persist?.onFinishHydration(saveTheRest);
+  }
 
   // Every change saves the whole pool, so a tab with an old copy would overwrite what another tab has written. Merged by
   // transaction, not rehydrated: see `mergeTabPools`. A function, as a `window` stubbed or in another runtime may lack it.
@@ -670,7 +733,10 @@ export function createPulsarStore<T extends Transaction>({
       for (const key of evicted) delete kept[key];
       const pool = expired.length + evicted.length > 0 ? kept : merged.pool;
       if (pool !== state.transactionsPool)
-        (store as StoreApi<ITxTrackingStore<T>>).setState({ transactionsPool: pool });
+        (store as StoreApi<ITxTrackingStore<T>>).setState({
+          transactionsPool: pool,
+          lastAddedTxKey: lastKeyIn(pool, state.lastAddedTxKey),
+        });
       // Finished first: a speed-up hands its callbacks on, and the new record among `added` must start with them
       for (const txKey of finished) if (pool[txKey]) finishedElsewhere(pool[txKey]);
       // The tab that sent it may close: this one must then be able to finish it

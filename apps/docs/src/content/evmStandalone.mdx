@@ -20,7 +20,7 @@ Without the store nothing is persisted and nothing is resumed after a restart: y
 | **Speed-up or cancel in the wallet**   | Reported through `onReplaced`, if the replacement lands while one call runs and that call can identify the transaction. | Reads the sender's nonce after every attempt, so it is reported at any moment, also when the node no longer returns the old hash. Calls `onReplaced` and stops, so the replaced transaction is never reported as successful. |
 | **Several confirmations**              | `confirmations` option of the single call.                                                                              | Polls confirmations every 5 s and reports each count through `onConfirmationsUpdate`.                                                                                                                                        |
 
-`evmTracker` calls `onSuccess` for every mined transaction, including reverted ones: check `receipt.status`.
+`evmTracker` calls `onMined` for every mined transaction, including reverted ones: check `receipt.status`.
 
 ---
 
@@ -41,7 +41,7 @@ export async function trackTransaction(hash: `0x${string}`) {
     tx: { txKey: hash, chainId: sepolia.id, requiredConfirmations: 2 },
     onTxDetailsFetched: (details) => console.log('Nonce', details.nonce),
     onConfirmationsUpdate: (confirmations) => console.log(`${confirmations}/2 confirmations`),
-    onSuccess: async (_details, receipt) => {
+    onMined: async (_details, receipt) => {
       console.log(receipt.status === 'success' ? 'Confirmed' : 'Reverted', receipt.blockNumber);
     },
     onReplaced: (replacement) => console.log(`Replaced (${replacement.reason}) by`, replacement.transaction.hash),
@@ -75,7 +75,7 @@ export function trackUserOperation(userOpHash: `0x${string}`, pimlicoApiKey?: st
         config: wagmiConfig,
         tx: { txKey: hash, chainId: sepolia.id },
         onTxDetailsFetched: () => {},
-        onSuccess: async (_details, receipt) => console.log('Bundle transaction', receipt.status),
+        onMined: async (_details, receipt) => console.log('Bundle transaction', receipt.status),
         onReplaced: () => {},
         onFailure: (error) => console.error(error),
       });
@@ -113,13 +113,15 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 }
 ```
 
+A wallet that does not execute the calls as one transaction can end with only some of them done. `onFailure` then gets `mightHaveLanded: true`, and the store writes it to the transaction: do not offer to send such a batch again, as the calls that went through would run twice.
+
 In the store, return the batch ID from `actionFunction` and pass `tracker: TransactionTracker.EIP5792`: the store tracker writes the executing transaction's `hash` and then follows it on-chain, and after a reload resumes at the stage it reached.
 
 ---
 
 ## Safe Multisig: Polling Fetcher
 
-Safe is tracked by polling an API. Pass its fetcher to `initializePollingTracker` from `@tuwaio/pulsar-core`, which calls it every 5 s by default (or on the schedule of a `pollingInterval` function) and gives up after 10 consecutive failed requests (it then calls `onFailure()` without arguments), or, with `retryForeverEveryMs`, keeps asking at that delay.
+Safe is tracked by polling an API. Pass its fetcher to `initializePollingTracker` from `@tuwaio/pulsar-core`, which calls it every 5 s by default (or on the schedule of a `pollingInterval` function) and gives up after 10 consecutive failed requests (it then calls `onFailure()` without arguments), or, with `retryForeverEveryMs`, keeps asking at that delay (at `pollingInterval` where that is longer).
 
 The Safe tracker is also available as `@tuwaio/pulsar-evm/safe`, an entry that loads neither `@wagmi/core` nor `@tuwaio/orbit-evm`: install `@tuwaio/pulsar-evm`, `@tuwaio/pulsar-core`, `@tuwaio/orbit-core`, `viem` and `dayjs`, and an app built on `viem` alone can track Safe transactions.
 
@@ -132,7 +134,8 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
   initializePollingTracker({
     tx: { txKey: safeTxHash, chainId, from: safeAddress, pending: true },
     fetcher: createSafeFetcher({ pendingTimeoutMs: null }),
-    pollingInterval: safePollingInterval, // every 5 s for the first hour, then every 30 s
+    pollingInterval: safePollingInterval, // every 5 s at first, every 5 minutes after a day
+    maxRetries: 100, // the service may not know a new proposal yet: for 10 minutes a 404 is a failed attempt
     onIntervalTick: (status) =>
       console.log(`Confirmed by ${status.confirmations?.length ?? 0} of ${status.confirmationsRequired} owners`),
     onSuccess: (status) => console.log('Executed in', status.transactionHash),
@@ -143,7 +146,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
 }
 ```
 
-- **Safe:** the fetcher calls the Safe Transaction Service of the chain (see `SafeTransactionServiceUrls` for the supported chains) and reports each check to `onIntervalTick`, with the owner confirmations collected (`confirmations`) and the threshold (`confirmationsRequired`). A 404 response calls `onFailure()` without a response and stops. A transaction still pending `pendingTimeoutMs` after it was proposed (one day for `safeFetcher` and by default) calls `onFailure` with its status and stops; `createSafeFetcher({ pendingTimeoutMs: null })` waits without a limit.
+- **Safe:** the fetcher calls the Safe Transaction Service of the chain (see `SafeTransactionServiceUrls` for the supported chains; `transactionServiceUrls` names a URL of your own for a chain, such as a server that adds your Safe API key) and reports each check to `onIntervalTick`, with the owner confirmations collected (`confirmations`) and the threshold (`confirmationsRequired`). A new proposal is indexed with a delay, so for 10 minutes (`notFoundGraceMs`) a 404 response is a failed attempt; after that it calls `onFailure()` without a response and stops. Ten failed attempts in a row end the polling before that, so the example allows more. A transaction still pending `pendingTimeoutMs` after it was proposed (one day for `safeFetcher` and by default) calls `onFailure` with its status and stops; `createSafeFetcher({ pendingTimeoutMs: null })` waits without a limit. On a server, `createSafeFetcher({ apiKey })` takes your Safe API key and sends it to `api.safe.global` alone; never use it in a page, as everybody who opens the page can read what it sends.
 
 This fetcher stops with `withoutRemoving: true`, so a `removeTxFromPool` you pass to `initializePollingTracker` is called only when polling gives up: after `maxRetries` consecutive errors, or on a `FinalPollingError`.
 

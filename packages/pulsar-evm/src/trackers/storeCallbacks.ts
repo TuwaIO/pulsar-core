@@ -3,7 +3,7 @@
  * on-chain stage of ERC-4337 and EIP-5792.
  */
 
-import { normalizeError } from '@tuwaio/orbit-core';
+import { normalizeError, toEvmChainId } from '@tuwaio/orbit-core';
 import {
   createAbandonCheck,
   EvmTransaction,
@@ -113,7 +113,8 @@ export function storeCallbacks<T extends Transaction>({
 } & TrackerCallbacks<T>) {
   const finishedAt = async (blockNumber: bigint, trackerClient?: Client) => {
     try {
-      const client = trackerClient ?? getClient(config, { chainId: tx.chainId as number });
+      const chainId = toEvmChainId(tx.chainId);
+      const client = trackerClient ?? (chainId === undefined ? undefined : getClient(config, { chainId }));
       if (!client) return dayjs().unix();
       return Number((await getBlock(client, { blockNumber })).timestamp);
     } catch (error) {
@@ -139,11 +140,7 @@ export function storeCallbacks<T extends Transaction>({
     onConfirmationsUpdate: (confirmations: number) => {
       updateTx({ confirmations });
     },
-    onSuccess: async (
-      _txDetails: GetTransactionReturnType | undefined,
-      receipt: TransactionReceipt,
-      client: Client,
-    ) => {
+    onMined: async (_txDetails: GetTransactionReturnType | undefined, receipt: TransactionReceipt, client: Client) => {
       const isSuccess = receipt.status === 'success';
       const status = isSuccess ? TransactionStatus.Success : TransactionStatus.Failed;
       const updatedTx = updateTx({
@@ -199,6 +196,8 @@ export function storeCallbacks<T extends Transaction>({
         pending: false,
         isError: true,
         error: normalizeError(error),
+        // Giving up says nothing about the chain: a node that never showed the hash may be the only one without it
+        mightHaveLanded: true,
         finishedTimestamp: dayjs().unix(),
       });
 

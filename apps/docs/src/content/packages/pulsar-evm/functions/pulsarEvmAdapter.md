@@ -2,7 +2,7 @@
 
 > **pulsarEvmAdapter**\<`T`\>(`config`, `appChains`, `options?`): [`TxAdapter`](/packages/pulsar-core/type-aliases/TxAdapter.md)\<`T`\>
 
-Defined in: [adapters/evmAdapter.ts:58](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/adapters/evmAdapter.ts#L58)
+Defined in: [adapters/evmAdapter.ts:61](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-evm/src/adapters/evmAdapter.ts#L61)
 
 Creates the EVM adapter for `createPulsarStore` from `@tuwaio/pulsar-core`. Pass it alone or in the adapter array.
 
@@ -12,8 +12,8 @@ The adapter implements `TxAdapter` from `@tuwaio/pulsar-core`:
   e.g. `evm:metamask`.
 - `checkChainForTx` runs `checkAndSwitchChain` from `@tuwaio/orbit-evm`: when the wallet is on another chain, it asks
   the wallet to switch and rejects if the user declines.
-- `checkTransactionsTracker` and `checkAndInitializeTrackerInStore` are [checkTransactionsTracker](/packages/pulsar-evm/functions/checkTransactionsTracker.md) and
-  [checkAndInitializeTrackerInStore](/packages/pulsar-evm/functions/checkAndInitializeTrackerInStore.md).
+- `checkTransactionsTracker` is [checkTransactionsTracker](/packages/pulsar-evm/functions/checkTransactionsTracker.md), and `checkAndInitializeTrackerInStore` starts the
+  tracker it names.
 - `getExplorerUrl(path, chainId)` appends a path to the default block explorer of `chainId` (looked up in
   `appChains`), or of the chain the wallet is connected to when `chainId` is omitted. It returns `undefined` when that
   chain has no block explorer. `getExplorerTxUrl` is [selectEvmTxExplorerLink](/packages/pulsar-evm/functions/selectEvmTxExplorerLink.md) with `appChains`.
@@ -55,6 +55,14 @@ The adapter options.
 How long a Safe transaction may stay unexecuted, from when it was proposed,
 before the Safe tracker marks it `Failed`; `null`, the default, waits without a limit. As part of the adapter it also
 applies to trackers restarted after a page reload.
+
+#### safeTransactionServiceUrls?
+
+`Record`\<`number`, `string`\>
+
+The base URL of the Safe Transaction Service API by chain ID, for the networks
+that should not ask Safe's own (`SafeTransactionServiceUrls`): your server, which adds your Safe API key and passes the
+request on, or a service you host. Never put the key into the page.
 
 ## Returns
 

@@ -40,6 +40,11 @@ export type Eip5792FetchResult = {
   hash?: Hex;
   /** The failure reason. */
   reason?: string;
+  /**
+   * `true` on a failure when some of the calls went through all the same, as in a wallet that sends them one by one: sent again,
+   * the batch would do them twice.
+   */
+  mightHaveLanded?: boolean;
 };
 
 /** The transaction fields the fetcher reads: the batch ID as `txKey`. */
@@ -54,7 +59,8 @@ export type Eip5792FetcherTx = Pick<Transaction, 'txKey'>;
  * - Executed with every receipt `success`: stops polling (keeping the transaction) and calls `onSuccess` with the hash
  *   of the last receipt.
  * - Failed (status codes 400, 500, 600) or a reverted receipt: stops polling (keeping the transaction) and calls
- *   `onFailure` with the reason and the hash, if any.
+ *   `onFailure` with the reason and the hash, if any, and with `mightHaveLanded: true` when some of the calls went through
+ *   (status code 600, or a receipt that says `success`).
  * - An error (no connected wallet, a wallet without EIP-5792) is rethrown, so the polling tracker counts it as a failed
  *   attempt.
  *
@@ -72,19 +78,25 @@ export function createEip5792Fetcher(config: Config) {
     const status = await getCallsStatus(config, { id: tx.txKey });
     const receipts = status.receipts ?? [];
     const hash = receipts.at(-1)?.transactionHash;
+    const hasRevertedReceipt = receipts.some((receipt) => receipt.status !== 'success');
 
-    if (status.status === 'success' && receipts.every((receipt) => receipt.status === 'success')) {
+    // Require at least one receipt and an executing transaction hash before treating a batch as succeeded;
+    // empty receipts or missing hashes stay pending instead of false-confirming the transaction.
+    if (status.status === 'success' && receipts.length > 0 && hash && !hasRevertedReceipt) {
       stopPolling({ withoutRemoving: true });
       onSuccess({ status: 'success', statusCode: status.statusCode, hash });
       return;
     }
-    if (status.status === 'failure' || (status.status === 'success' && receipts.length > 0)) {
+    if (status.status === 'failure' || (status.status === 'success' && hasRevertedReceipt)) {
+      // By the wallet's word (6xx), or by a receipt whatever the code
+      const isPartial = status.statusCode >= 600 || receipts.some((receipt) => receipt.status === 'success');
       stopPolling({ withoutRemoving: true });
       onFailure({
         status: 'failed',
         statusCode: status.statusCode,
         ...(hash ? { hash } : {}),
-        reason: FAILURE_REASONS[status.statusCode] ?? 'The calls reverted on-chain.',
+        reason: FAILURE_REASONS[isPartial ? 600 : status.statusCode] ?? 'The calls reverted on-chain.',
+        ...(isPartial && { mightHaveLanded: true }),
       });
       return;
     }
@@ -160,6 +172,7 @@ export function eip5792Tracker<T extends Eip5792FetcherTx & Pick<Transaction, 'p
  * trackers and the callbacks.
  *
  * @template T - The application transaction type.
+ * @internal
  */
 export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
   ITxTrackingStore<T>,
@@ -170,6 +183,8 @@ export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
     tx: T;
     /** The wagmi config with the wallet that sent the batch; also used for the on-chain stage. */
     config: Config;
+    /** Releases `txKey` from the store's tracked set if stage 2 exits early without starting an on-chain watcher. */
+    releaseTrackedTx?: (txKey: string) => void;
   } & TrackerCallbacks<T>;
 
 /**
@@ -177,7 +192,7 @@ export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
  *
  * 1. Wallet: polls the batch status every 2 s, and every minute after 60 consecutive failed attempts (e.g. while no wallet
  *    is connected, as the batch may be mined by then). When the wallet has executed the batch, writes the transaction
- *    `hash`. Only a failed batch marks the transaction `Failed`.
+ *    `hash`. Only a failed batch marks the transaction `Failed`, with `mightHaveLanded: true` when some of its calls went through.
  * 2. On-chain: follows the executing transaction with {@link evmTracker} and writes the details, confirmations and the
  *    final `Success`, `Failed` or `Replaced` status.
  *
@@ -187,6 +202,7 @@ export type Eip5792TrackerForStoreParams<T extends Transaction> = Pick<
  * @template T - The application transaction type.
  * @param params - The transaction, the wagmi config, the store members and the callbacks.
  * @returns A promise that resolves once tracking has started, whichever stage it starts at.
+ * @internal
  */
 export async function eip5792TrackerForStore<T extends Transaction>({
   tx,
@@ -194,19 +210,21 @@ export async function eip5792TrackerForStore<T extends Transaction>({
   updateTxParams,
   transactionsPool,
   isTxTracked,
+  releaseTrackedTx,
   onSuccess,
   onError,
   onReplaced,
 }: Eip5792TrackerForStoreParams<T>): Promise<void> {
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
   const onChain = (hash: Hex) =>
-    trackOnChainStage({ tx, hash, config, updateTx, isTxTracked, onSuccess, onError, onReplaced });
+    trackOnChainStage({ tx, hash, config, updateTx, isTxTracked, releaseTrackedTx, onSuccess, onError, onReplaced });
 
   // Resumed after a reload with the executing transaction known: only the on-chain stage is left
   const known = (tx as unknown as EvmTransaction).hash;
   if (known) {
     // Not awaited: whoever starts a tracker must not wait for a transaction that may stay pending for long
     void onChain(known).catch((error: unknown) => {
+      releaseTrackedTx?.(tx.txKey);
       console.error(`[Pulsar] A tracker stopped with an error: ${error instanceof Error ? error.name : 'Unknown'}.`);
     });
     return;
@@ -223,13 +241,7 @@ export async function eip5792TrackerForStore<T extends Transaction>({
     isAbandoned: createAbandonCheck(isTxTracked, tx.txKey),
     onSuccess: async ({ hash }) => {
       if (!hash) {
-        const updatedTx = updateTx({
-          status: TransactionStatus.Success,
-          pending: false,
-          isError: false,
-          finishedTimestamp: dayjs().unix(),
-        });
-        if (onSuccess && updatedTx) onSuccess(updatedTx);
+        // Never mark a call batch terminally confirmed without an executing transaction hash to verify on-chain.
         return;
       }
       updateTx({ hash });
@@ -243,6 +255,7 @@ export async function eip5792TrackerForStore<T extends Transaction>({
         isError: true,
         ...(result?.hash ? { hash: result.hash } : {}),
         error: normalizeError(error),
+        ...((!result || result.mightHaveLanded) && { mightHaveLanded: true }),
         finishedTimestamp: dayjs().unix(),
       });
       if (onError && updatedTx) onError(error, updatedTx);

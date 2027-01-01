@@ -298,6 +298,64 @@ describe('txTrackingStore chain IDs', () => {
   });
 });
 
+describe('a transaction of a chain family without an adapter', () => {
+  const solanaTx = {
+    adapter: OrbitAdapter.SOLANA,
+    chainId: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+    connectorType: 'solana:phantom',
+    from: 'Sender',
+    localTimestamp: 1,
+    pending: true,
+    title: 'Send',
+    tracker: TransactionTracker.Solana,
+    txKey: 'signature',
+    type: 'SEND',
+  } as unknown as EvmTransaction;
+  let consoleWarn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => consoleWarn.mockRestore());
+
+  it.each([
+    ['one adapter', (evm: TxAdapter<EvmTransaction>) => evm],
+    ['a list of adapters', (evm: TxAdapter<EvmTransaction>) => [evm]],
+  ])('is refused before the wallet is asked: %s', async (_name, given) => {
+    const evm = createAdapter();
+    const actionFunction = vi.fn();
+    const store = createStore({ adapter: given(evm) });
+
+    await expect(
+      store.getState().executeTxAction({
+        actionFunction,
+        params: createValidParams({ adapter: OrbitAdapter.SOLANA, desiredChainID: 'devnet' }),
+      }),
+    ).rejects.toThrow('No adapter found for this transaction.');
+
+    expect(actionFunction).not.toHaveBeenCalled();
+    expect(evm.checkChainForTx).not.toHaveBeenCalled();
+    expect(store.getState().initialTx).toMatchObject({ isInitializing: false, error: expect.anything() });
+    expect(store.getState().transactionsPool).toEqual({});
+  });
+
+  it('stays pending and is not given to the adapter of another family', async () => {
+    const evm = createAdapter();
+    const store = createStore({ adapter: evm });
+    setStoreState(store, { transactionsPool: { [solanaTx.txKey]: solanaTx } });
+
+    await store.getState().initializeTransactionsPool();
+    await store.getState().injectExternalPendingTxs([{ ...solanaTx, txKey: 'other' }]);
+
+    expect(evm.checkAndInitializeTrackerInStore).not.toHaveBeenCalled();
+    expect(Object.values(store.getState().transactionsPool).map((tx) => [tx.txKey, tx.pending, tx.status])).toEqual([
+      ['signature', true, undefined],
+      ['other', true, undefined],
+    ]);
+    expect(store.getState().isTxTracked('signature')).toBe(false);
+  });
+});
+
 describe('txTrackingStore remote sync', () => {
   it('adds the transaction and starts its tracker without waiting for onRemoteCreate', async () => {
     let resolveSync!: () => void;
@@ -320,14 +378,13 @@ describe('txTrackingStore remote sync', () => {
     expect(store.getState().unsyncedTxKeys?.[txHash]).toBeUndefined();
   });
 
-  it('never sends pimlicoApiKey, or the gelatoApiKey of a record an older version saved, to onRemoteCreate', async () => {
+  it('never sends pimlicoApiKey, or the gelatoApiKey and rpcUrl of a record an older version saved, to onRemoteCreate', async () => {
     const onRemoteCreate = vi.fn().mockResolvedValue(undefined);
     const store = createStore({ onRemoteCreate });
 
     await store.getState().addTxToPool({
       ...createTransaction(),
       pimlicoApiKey: 'pim_secret',
-      bundlerUrl: 'https://bundler.example',
       gelatoApiKey: 'gelato_secret',
       rpcUrl: 'https://rpc.example/secret-key',
     } as EvmTransaction);
@@ -336,11 +393,26 @@ describe('txTrackingStore remote sync', () => {
     const sentTx = onRemoteCreate.mock.calls[0][0] as Record<string, unknown>;
     expect(sentTx).not.toHaveProperty('pimlicoApiKey');
     expect(sentTx).not.toHaveProperty('gelatoApiKey');
-    // On a record an older version saved: an endpoint can hold a key
     expect(sentTx).not.toHaveProperty('rpcUrl');
-    expect(sentTx.bundlerUrl).toBe('https://bundler.example');
     // The local copy keeps the key, so tracking can resume after a reload.
     expect(store.getState().transactionsPool[txHash].pimlicoApiKey).toBe('pim_secret');
+  });
+
+  // A backend that tracks a UserOperation asks the bundler that took it, and the record is the only place that names
+  // it: Quasar answers a UserOperation of an app without a Pimlico key and without this address with 422, and the
+  // record never syncs
+  it('sends bundlerUrl to onRemoteCreate: a backend cannot track the UserOperation without it', async () => {
+    const onRemoteCreate = vi.fn().mockResolvedValue(undefined);
+    const store = createStore({ onRemoteCreate });
+
+    await store.getState().addTxToPool({
+      ...createTransaction(),
+      bundlerUrl: 'https://bundler.example',
+    } as EvmTransaction);
+
+    await vi.waitFor(() => expect(onRemoteCreate).toHaveBeenCalledTimes(1));
+    expect(onRemoteCreate.mock.calls[0][0]).toMatchObject({ bundlerUrl: 'https://bundler.example' });
+    expect(store.getState().transactionsPool[txHash].bundlerUrl).toBe('https://bundler.example');
   });
 
   it('does not send a transaction twice while its first sync is in flight', async () => {
@@ -463,6 +535,148 @@ describe('retention of finished transactions', () => {
     store.getState().addTxToPool(createTransaction({ txKey: '0xnew', localTimestamp: now }));
 
     expect(Object.keys(store.getState().transactionsPool).sort()).toEqual(['0xnew', 'pending']);
+  });
+
+  // Dropped from memory alone, one past its term lay in the storage until the next save, and a page that is only opened
+  // changes nothing
+  describe('in the storage of a browser', () => {
+    let listeners: ((event: { key: string | null }) => void)[];
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      listeners = [];
+      vi.stubGlobal('window', {
+        addEventListener: (type: string, listener: (event: { key: string | null }) => void) => {
+          if (type === 'storage') listeners.push(listener);
+        },
+      });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    const open = (storage: StateStorage) =>
+      createStore({ name: 'retention', storage: createJSONStorage(() => storage) });
+    const holding = (state: object) => {
+      const storage = createMemoryStorage();
+      storage.setItem('retention', JSON.stringify({ state, version: 0 }));
+      return storage;
+    };
+    const savedIn = (storage: StateStorage) => storage.getItem('retention') as string;
+    const poolIn = (storage: StateStorage) =>
+      (JSON.parse(savedIn(storage)) as { state: { transactionsPool: Record<string, EvmTransaction> } }).state
+        .transactionsPool;
+
+    it('leaves with its term once a page is opened', async () => {
+      const storage = createMemoryStorage();
+      const page = open(storage);
+      await page.getState().addTxToPool(createTransaction({ txKey: '0xpaid', localTimestamp: now }));
+      page.getState().updateTxParams('0xpaid', {
+        status: TransactionStatus.Success,
+        pending: false,
+        finishedTimestamp: now,
+      });
+      const written = savedIn(storage);
+      expect(written).toContain('0xpaid');
+
+      vi.setSystemTime((now + 29 * day) * 1000);
+      open(storage);
+      expect(savedIn(storage)).toBe(written);
+
+      vi.setSystemTime((now + 31 * day) * 1000);
+      open(storage);
+      // Its key as the one added last goes with it
+      expect(savedIn(storage)).not.toContain('0xpaid');
+    });
+
+    it('takes nothing else along, and is written once', () => {
+      const storage = holding({
+        transactionsPool: pool,
+        lastAddedTxKey: 'recent',
+        unsyncedTxKeys: { old: true, pending: true },
+      });
+      const setItem = vi.fn(storage.setItem);
+      open({ ...storage, setItem });
+      expect(JSON.parse(savedIn(storage))).toEqual({
+        state: {
+          transactionsPool: { recent: pool.recent, pending: pool.pending },
+          lastAddedTxKey: 'recent',
+          unsyncedTxKeys: { pending: true },
+        },
+        version: 0,
+      });
+      expect(setItem).toHaveBeenCalledOnce();
+      open({ ...storage, setItem });
+      expect(setItem).toHaveBeenCalledOnce();
+    });
+
+    it('leaves what another tab has written, and that tab does not bring it back', async () => {
+      const storage = holding({
+        transactionsPool: { recent: pool.recent, pending: pool.pending },
+        lastAddedTxKey: 'recent',
+      });
+      const there = open(storage);
+      vi.setSystemTime((now + 2 * day) * 1000);
+      there.getState().updateTxParams('pending', { nonce: 7 });
+      expect(Object.keys(poolIn(storage))).toEqual(['recent', 'pending']);
+
+      open(storage);
+      expect(poolIn(storage)).toEqual({ pending: { ...pool.pending, nonce: 7 } });
+
+      listeners[0]({ key: 'retention' });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(Object.keys(there.getState().transactionsPool)).toEqual(['pending']);
+      expect(Object.keys(poolIn(storage))).toEqual(['pending']);
+      expect(savedIn(storage)).not.toContain('recent');
+    });
+
+    it('takes its key along where the record went before', () => {
+      const storage = holding({ transactionsPool: { pending: pool.pending }, lastAddedTxKey: 'old' });
+      open(storage);
+      expect(savedIn(storage)).not.toContain('old');
+      expect(poolIn(storage)).toEqual({ pending: pool.pending });
+    });
+
+    it('leaves a storage that answers later too', async () => {
+      const storage = holding({ transactionsPool: pool });
+      createStore({
+        name: 'retention',
+        storage: createJSONStorage(() => ({
+          getItem: async (name) => storage.getItem(name),
+          setItem: async (name, value) => storage.setItem(name, value),
+          removeItem: async (name) => storage.removeItem(name),
+        })),
+      });
+      await vi.waitFor(() => expect(Object.keys(poolIn(storage)).sort()).toEqual(['pending', 'recent']));
+    });
+
+    it('takes the endpoint and the key an older version saved with a record', () => {
+      const storage = holding({
+        transactionsPool: { pending: { ...pool.pending, rpcUrl: 'https://rpc/key', gelatoApiKey: 'secret' } },
+      });
+      open(storage);
+      expect(poolIn(storage)).toEqual({ pending: pool.pending });
+    });
+
+    it('opens a page whose browser closes its storage', () => {
+      vi.stubGlobal('localStorage', undefined);
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        get: () => {
+          throw new Error('The storage is closed');
+        },
+      });
+      expect(() => createPulsarStore<EvmTransaction>({ name: 'retention', adapter: createAdapter() })).not.toThrow();
+    });
+  });
+
+  it('is written by no server, which opens no page', () => {
+    const storage = createMemoryStorage();
+    const written = JSON.stringify({ state: { transactionsPool: pool }, version: 0 });
+    storage.setItem('retention', written);
+    const store = createStore({ name: 'retention', storage: createJSONStorage(() => storage) });
+    expect(Object.keys(store.getState().transactionsPool).sort()).toEqual(['pending', 'recent']);
+    expect(storage.getItem('retention')).toBe(written);
   });
 });
 
@@ -1216,9 +1430,13 @@ describe('a transaction a person stopped tracking', () => {
     here.getState().removeTxFromPool(KEY);
     there.getState().updateTxParams(KEY, { nonce: 5 });
 
+    expect(state.getItem(NAME)).toContain(KEY);
+
     const after = openPage();
 
     expect(after.getState().transactionsPool[KEY]).toBeUndefined();
+    // Nor does the copy stay in the storage
+    expect(state.getItem(NAME)).not.toContain(KEY);
   });
 
   it('another tab lets go of it as well', async () => {
@@ -1513,6 +1731,52 @@ describe('a speed-up continues in a new record', () => {
     expect(vi.mocked(adapter.checkAndInitializeTrackerInStore).mock.lastCall?.[0].tx.txKey).toBe(OLD);
   });
 
+  it('breaks a 3-transaction repriced replacement cycle cleanly without overflowing the call stack', async () => {
+    const TX_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const TX_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const TX_C = '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+
+    setStoreState(store, {
+      transactionsPool: {
+        [TX_A]: {
+          ...original({ txKey: TX_A, hash: TX_A }),
+          pending: false,
+          status: TransactionStatus.Replaced,
+          replacedReason: 'repriced',
+          replacedTxHash: TX_B,
+        },
+        [TX_B]: {
+          ...original({ txKey: TX_B, hash: TX_B }),
+          pending: false,
+          status: TransactionStatus.Replaced,
+          replacedReason: 'repriced',
+          replacedTxHash: TX_C,
+        },
+        [TX_C]: original({ txKey: TX_C, hash: TX_C }),
+      },
+    });
+
+    expect(() =>
+      store.getState().updateTxParams(TX_C, {
+        status: TransactionStatus.Replaced,
+        replacedReason: 'repriced',
+        replacedTxHash: TX_A as never,
+        pending: false,
+      }),
+    ).not.toThrow();
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const pool = store.getState().transactionsPool as Record<string, EvmTransaction>;
+    expect(pool[TX_A].pending).toBe(true);
+    expect(pool[TX_A].status).toBeUndefined();
+    expect(pool[TX_A].replacedTxHash).toBeUndefined();
+    expect(pool[TX_C].status).toBe(TransactionStatus.Replaced);
+    expect(vi.mocked(adapter.checkAndInitializeTrackerInStore).mock.lastCall?.[0].tx.txKey).toBe(TX_A);
+  });
+
   it('a pending transaction from a remote history is normalized: strings would be refused when sent back', async () => {
     const store = createStore({ adapter: createAdapter() });
 
@@ -1695,6 +1959,106 @@ describe('what the audit found in the store', () => {
     expect(finished).toHaveBeenCalledTimes(1);
   });
 
+  it('drops stale isError and error from a remote Success record when healing a local Failed', async () => {
+    const store = await failedHere();
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xfail',
+        status: TransactionStatus.Success,
+        pending: false,
+        isError: true,
+        error: { message: 'stale error from previous attempt', raw: {} },
+      }),
+    ]);
+    expect(store.getState().transactionsPool['0xfail']).toMatchObject({
+      status: TransactionStatus.Success,
+      pending: false,
+      isError: false,
+    });
+    expect(store.getState().transactionsPool['0xfail'].error).toBeUndefined();
+  });
+
+  it('clears stale isError and error and does not fire onError when healing local Failed to healthy remote Replaced', async () => {
+    const onError = vi.fn();
+    const onReplaced = vi.fn();
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+
+    await store.getState().executeTxAction({
+      actionFunction: async () => '0xfail',
+      params: createValidParams(),
+      onError,
+      onReplaced,
+    });
+
+    // Local tracker timed out and marked the transaction Failed without triggering onError yet (e.g. from another source).
+    store.getState().updateTxParams('0xfail', {
+      status: TransactionStatus.Failed,
+      pending: false,
+      isError: true,
+      error: { message: 'lost sight' },
+    } as never);
+
+    // Remote backend heals it to a healthy speed-up replacement with no error payload.
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xfail',
+        status: TransactionStatus.Replaced,
+        pending: false,
+        replacedReason: 'repriced',
+        replacedTxHash: '0xnew',
+      }),
+    ]);
+
+    const healed = store.getState().transactionsPool['0xfail'] as EvmTransaction;
+    expect(healed.status).toBe(TransactionStatus.Replaced);
+    expect(healed.isError).toBe(false);
+    expect(healed.error).toBeUndefined();
+    expect(onReplaced).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('releases trackedTxKeys when a tracker exits early via false return so remote updates can heal and init can retry', async () => {
+    const checkAndInitializeTrackerInStore = vi.fn().mockReturnValueOnce(false).mockResolvedValueOnce(undefined);
+    const store = createStore({
+      adapter: createAdapter({ checkAndInitializeTrackerInStore }),
+    });
+    await store.getState().addTxToPool(createTransaction({ txKey: '0xunconfigured' }));
+
+    await store.getState().initializeTransactionsPool();
+    expect(store.getState().isTxTracked('0xunconfigured')).toBe(false);
+
+    // Because it is not tracked locally, remote Failed can heal it instead of being ignored.
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xunconfigured',
+        pending: false,
+        status: TransactionStatus.Failed,
+        isError: true,
+      }),
+    ]);
+    expect(store.getState().transactionsPool['0xunconfigured'].status).toBe(TransactionStatus.Failed);
+  });
+
+  it('ignores a remote Replaced with replacedReason "unknown" while a local tracker is running', async () => {
+    const adapter = createAdapter();
+    const store = createStore({ adapter });
+    await store.getState().addTxToPool(createTransaction({ txKey: '0xtracked' }));
+    await store.getState().initializeTransactionsPool();
+
+    await store.getState().injectExternalPendingTxs([
+      createTransaction({
+        txKey: '0xtracked',
+        pending: false,
+        status: TransactionStatus.Replaced,
+        replacedReason: 'unknown',
+      }),
+    ]);
+
+    expect(store.getState().transactionsPool['0xtracked'].pending).toBe(true);
+    expect(store.getState().transactionsPool['0xtracked'].status).toBeUndefined();
+  });
+
   it('keeps a local Failed against a server that proves nothing more', async () => {
     const store = await failedHere();
     await store
@@ -1787,5 +2151,88 @@ describe('what the audit found in the store', () => {
     expect(store.getState().initialTx?.lastTxKey).toBe(txHash);
     expect(checkAndInitializeTrackerInStore).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+// A Retry is offered by this field: left on a record the chain has answered, or missing on one it has not, it says the opposite
+describe('a Failed that might have landed', () => {
+  const KEY = '0xlost';
+  const lost = { status: TransactionStatus.Failed, pending: false, isError: true, mightHaveLanded: true };
+  const record = (fields: Partial<EvmTransaction> = {}) =>
+    createTransaction({ txKey: KEY, localTimestamp: Math.floor(Date.now() / 1000), ...fields });
+  const withRecord = async () => {
+    const store = createStore();
+    await store.getState().addTxToPool(record({ pending: true, status: undefined }));
+    return { store, read: (key = KEY) => store.getState().transactionsPool[key] };
+  };
+
+  it('says so on the record', async () => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, lost);
+    expect(read()).toMatchObject(lost);
+  });
+
+  it.each([
+    [
+      'the tracker of this page',
+      (store: ReturnType<typeof createStore>) =>
+        store.getState().updateTxParams(KEY, { status: TransactionStatus.Success, pending: false, isError: false }),
+    ],
+    [
+      'a server',
+      (store: ReturnType<typeof createStore>) =>
+        store.getState().injectExternalPendingTxs([record({ status: TransactionStatus.Success, pending: false })]),
+    ],
+    [
+      'a server that kept the word of the failure',
+      (store: ReturnType<typeof createStore>) =>
+        store
+          .getState()
+          .injectExternalPendingTxs([
+            record({ status: TransactionStatus.Success, pending: false, mightHaveLanded: true }),
+          ]),
+    ],
+  ])('no longer does once %s has the answer of the chain', async (_name, answer) => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, lost);
+
+    await answer(store);
+
+    expect(read().status).toBe(TransactionStatus.Success);
+    expect(read().mightHaveLanded).toBeUndefined();
+  });
+
+  it('is not written over an answer of the chain by a writer that lost sight of it', async () => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, { status: TransactionStatus.Success, pending: false, isError: false });
+
+    store.getState().updateTxParams(KEY, lost);
+
+    expect(read().status).toBe(TransactionStatus.Success);
+    expect(read().mightHaveLanded).toBeUndefined();
+  });
+
+  it('does not go on into the record of a speed-up found later', async () => {
+    const { store, read } = await withRecord();
+    store.getState().updateTxParams(KEY, lost);
+
+    store.getState().updateTxParams(KEY, {
+      status: TransactionStatus.Replaced,
+      pending: false,
+      replacedReason: 'repriced',
+      replacedTxHash: '0xfaster',
+    });
+
+    expect(read('0xfaster')).toMatchObject({ pending: true, replaces: KEY });
+    expect(read('0xfaster').mightHaveLanded).toBeUndefined();
+    expect(read().mightHaveLanded).toBeUndefined();
+  });
+
+  it('is learned from a server with its Failed', async () => {
+    const { store, read } = await withRecord();
+
+    await store.getState().injectExternalPendingTxs([record(lost)]);
+
+    expect(read()).toMatchObject(lost);
   });
 });

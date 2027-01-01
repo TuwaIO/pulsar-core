@@ -3,6 +3,7 @@
  * `waitForTransactionReceipt`, `getTransactionConfirmations`, `getBlock`) through the wagmi client of the chain.
  */
 
+import { toEvmChainId } from '@tuwaio/orbit-core';
 import { createTxUpdater, ITxTrackingStore, TrackerCallbacks, Transaction } from '@tuwaio/pulsar-core';
 import { Config, getClient } from '@wagmi/core';
 import {
@@ -90,14 +91,14 @@ export type EVMTrackerParams = {
    */
   onTxDetailsFetched: (txDetails: GetTransactionReturnType) => void;
   /**
-   * Called and awaited once the receipt is available and the required confirmations are reached. Also called for
-   * reverted transactions: check `receipt.status`.
+   * Called and awaited once the receipt is available and the required confirmations are reached, whatever the
+   * transaction did: `receipt.status` tells a reverted one from one that succeeded.
    * @param txDetails - The result of `getTransaction`. With `knownDetails`, when the node kept failing to return a
    * transaction it has a receipt for, it is built from `knownDetails` and the receipt: the receipt is proof enough.
    * @param receipt - The transaction receipt.
    * @param client - The viem client of the chain, for further RPC calls.
    */
-  onSuccess: (txDetails: GetTransactionReturnType, receipt: TransactionReceipt, client: Client) => Promise<void>;
+  onMined: (txDetails: GetTransactionReturnType, receipt: TransactionReceipt, client: Client) => Promise<void>;
   /**
    * Called and awaited when another transaction spent this one's nonce (speed-up, cancel or any other transaction), as soon
    * as it is seen in a block. To follow that transaction to its own confirmations, track its hash. An error it throws is
@@ -178,14 +179,15 @@ export type EVMTrackerParams = {
  *    {@link readNonceSlot} and reports a replacement it finds.
  * 4. If `requiredConfirmations` is above 1, polls `getTransactionConfirmations` every 5 s until it is reached, reading the
  *    receipt again each time, so one a reorganization dropped goes back to waiting. `confirmationsTimeout` limits this wait.
- * 5. Awaits `onSuccess`, also for reverted transactions.
+ * 5. Awaits `onMined`, for a reverted transaction too.
  *
  * Reading the nonce between attempts is what makes a replacement visible at all: viem remembers the transaction only
  * inside one call, a new call must fetch it by hash, and a node stops returning the hash once the replacement reaches
  * its mempool. viem then skips the block scan for good, and a block mined between two calls is never read. Do not go
  * back to one long call either: a slow transaction would fail when it ends.
  *
- * An error thrown by `onSuccess` is passed to `onFailure`.
+ * An error thrown by `onMined` is passed to `onFailure`. Without `onMined` nothing starts: the promise rejects with a
+ * `TypeError`.
  *
  * @param params - The transaction, the wagmi config and the callbacks.
  * @returns A promise that resolves when tracking has finished.
@@ -196,7 +198,7 @@ export type EVMTrackerParams = {
  *   config: wagmiConfig,
  *   tx: { txKey: hash, chainId: 1, requiredConfirmations: 2 },
  *   onTxDetailsFetched: (details) => console.log('Nonce', details.nonce),
- *   onSuccess: async (_details, receipt) => console.log('Mined with status', receipt.status),
+ *   onMined: async (_details, receipt) => console.log('Mined with status', receipt.status),
  *   onReplaced: (replacement) => console.log('Replaced by', replacement.transaction.hash),
  *   onFailure: (error) => console.error('Tracking failed', error),
  * });
@@ -209,7 +211,7 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
     knownDetails,
     onInitialize,
     onTxDetailsFetched,
-    onSuccess,
+    onMined,
     onFailure,
     onReplaced,
     retryCount = DEFAULT_RETRY_COUNT,
@@ -224,14 +226,22 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
   } = params;
   const { requiredConfirmations } = tx;
 
+  // Missed only once the transaction is in a block, it would be told to `onFailure`: a transaction that went through as a failed
+  // one. An app without types may still give it under the name of 0.x
+  if (typeof onMined !== 'function') {
+    throw new TypeError('evmTracker needs the callback `onMined`, which was called `onSuccess` before 1.0.');
+  }
+
   onInitialize?.();
 
   if (tx.txKey === zeroHash) {
     return onFailure(new Error('Transaction hash cannot be the zero hash.'));
   }
 
-  const client = getClient(config, { chainId: tx.chainId as number });
-  if (!client) {
+  // Normalize numeric, decimal-string, and CAIP-2 chain IDs (e.g. "eip155:1") before querying wagmi or wallet connections.
+  const chainId = toEvmChainId(tx.chainId);
+  const client = chainId === undefined ? undefined : getClient(config, { chainId });
+  if (!client || chainId === undefined) {
     return onFailure(new Error(`Could not create a viem client for chainId: ${tx.chainId}`));
   }
 
@@ -336,7 +346,7 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
         await onFailure(new ConfirmationsTimeoutError(confirmed.receipt, requiredConfirmations ?? 1));
         return true;
       }
-      await onSuccess(txDetails ?? detailsFromReceipt(confirmed.receipt), confirmed.receipt, client);
+      await onMined(txDetails ?? detailsFromReceipt(confirmed.receipt), confirmed.receipt, client);
     } catch (error) {
       await onFailure(error);
     }
@@ -385,7 +395,7 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
     } catch (error) {
       // Known from an earlier run: a hash the node does not show is what a replaced transaction looks like
       if (slot) break;
-      txDetails = await readThroughWallet(config, tx.chainId as number, (wallet) => getTransaction(wallet, { hash }));
+      txDetails = await readThroughWallet(config, chainId, (wallet) => getTransaction(wallet, { hash }));
       if (!txDetails) {
         // An RPC error is no answer: past the limit, only the node saying it has no such transaction ends the wait
         const notFound = error instanceof Error && error.name === 'TransactionNotFoundError';
@@ -448,6 +458,10 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
     let reading: Promise<boolean> | undefined;
     const pollingIntervalMs = pacing?.().pollingIntervalMs;
 
+    const controller = new AbortController();
+    const externalSignal = waitForTransactionReceiptParams?.signal;
+    const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal;
+
     const waited = waitForTransactionReceipt(client, {
       hash,
       onReplaced: (found) => {
@@ -462,11 +476,13 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
       // was slower, and dearer, as each new wait reads the receipt again
       checkReplacement: false,
       ...waitForTransactionReceiptParams,
+      signal,
     }).then(
       (found) => {
         receipt = found;
       },
       (error: unknown) => {
+        if (controller.signal.aborted) return;
         // Whatever it was (a timeout, an RPC error, a receipt behind its block), nothing is known about the transaction
         lastError = error;
         timedOut = error instanceof Error && error.name === 'WaitForTransactionReceiptTimeoutError';
@@ -495,8 +511,15 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
 
     const endedBySlot = await Promise.race([waited.then(() => false), watchedSlot]);
     attemptOver = true;
-    if (endedBySlot || (reading && (await reading))) return;
-    if (isAbandoned?.()) return;
+    if (endedBySlot || (reading && (await reading))) {
+      // Cancel viem's background receipt watcher so it stops polling RPC immediately instead of running until SINGLE_ATTEMPT_TIMEOUT.
+      controller.abort();
+      return;
+    }
+    if (isAbandoned?.()) {
+      controller.abort();
+      return;
+    }
     await waited;
 
     // viem's callback only records it: a throwing application callback inside viem would look like an RPC error
@@ -529,7 +552,7 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
  * Time alone never means `Failed`: the transaction stays `pending` until it has a receipt or its nonce is spent, as in a
  * wallet. A reload reads the saved sender and nonce, so a replacement that landed meanwhile is found. A nonce spent by a
  * transaction that cannot be found is `Replaced` with `replacedReason: 'unknown'`. Only a hash that no node has ever shown,
- * with nothing saved to read instead, fails: 24 hours after `localTimestamp`.
+ * with nothing saved to read instead, fails: 24 hours after `localTimestamp`, with `mightHaveLanded: true`.
  *
  * The callbacks receive the transaction with every update written by the tracker (`createTxUpdater` from
  * `@tuwaio/pulsar-core`). A reverted transaction calls `onError` with `Error('Transaction reverted')`. An error thrown
@@ -538,20 +561,36 @@ export async function evmTracker(params: EVMTrackerParams): Promise<void> {
  * @template T - The application transaction type.
  * @param params - The transaction, the wagmi config, the store members and the callbacks.
  * @returns A promise that resolves when tracking has finished.
+ * @internal
  */
 export async function evmTrackerForStore<T extends Transaction>(
   params: Pick<EVMTrackerParams, 'config'> &
     Pick<ITxTrackingStore<T>, 'updateTxParams' | 'transactionsPool'> &
     Partial<Pick<ITxTrackingStore<T>, 'isTxTracked'>> & {
       tx: T;
+      releaseTrackedTx?: (txKey: string) => void;
     } & TrackerCallbacks<T>,
 ) {
-  const { tx, config, updateTxParams, transactionsPool, isTxTracked, onSuccess, onError, onReplaced } = params;
+  const {
+    tx,
+    config,
+    updateTxParams,
+    transactionsPool,
+    isTxTracked,
+    releaseTrackedTx,
+    onSuccess,
+    onError,
+    onReplaced,
+  } = params;
   const updateTx = createTxUpdater({ tx, transactionsPool, updateTxParams });
 
-  // A limit of this page, not a result of the transaction: another page or a later one may have its network
-  if (!getClient(config, { chainId: tx.chainId as number })) {
+  // Normalize numeric, decimal-string, and CAIP-2 chain IDs before checking wagmi config.
+  const chainId = toEvmChainId(tx.chainId);
+  // A limit of this page, not a result of the transaction: another page or a later one may have its network.
+  // Release trackedTxKeys so remote sync, other tabs, or a later initialization can still resolve it.
+  if (chainId === undefined || !getClient(config, { chainId })) {
     console.warn(`[evmTracker] Chain ${tx.chainId} is not configured here: ${tx.txKey} stays as it is.`);
+    releaseTrackedTx?.(tx.txKey);
     return;
   }
 

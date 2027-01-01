@@ -1,6 +1,6 @@
 # SyncCallbacks\<T\>
 
-Defined in: [packages/pulsar-core/src/types.ts:373](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L373)
+Defined in: [packages/pulsar-core/src/types.ts:390](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L390)
 
 Callbacks that synchronize the local pool with a remote backend (for example Quasar). Passed to
 `createPulsarStore`.
@@ -19,7 +19,7 @@ The application transaction type.
 
 > `optional` **onRemoteCreate?**: (`tx`) => `Promise`\<`void`\>
 
-Defined in: [packages/pulsar-core/src/types.ts:382](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L382)
+Defined in: [packages/pulsar-core/src/types.ts:400](https://github.com/TuwaIO/pulsar-core/blob/main/packages/pulsar-core/src/types.ts#L400)
 
 Called in the background with every new transaction, right after `addTxToPool` has written it to the pool with
 `syncStatus: 'pending-sync'` and listed its key in `unsyncedTxKeys`. It never delays or blocks tracking. Resolving
@@ -33,7 +33,8 @@ synced. A transaction is never sent twice at the same time.
 
 `T`
 
-A copy of the pooled transaction without `pimlicoApiKey`.
+A copy of the pooled transaction without `pimlicoApiKey`, and without `gelatoApiKey` and `rpcUrl` of a
+record an older version saved. `bundlerUrl` is part of it.
 
 #### Returns
 

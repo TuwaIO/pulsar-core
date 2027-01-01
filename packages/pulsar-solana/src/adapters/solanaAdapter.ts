@@ -41,7 +41,7 @@ const toClusterMoniker = (chainId: string) => (chainId ? getCluster({ cluster: c
  *   It does not switch the wallet.
  * - `checkTransactionsTracker` keeps the returned signature as `txKey` and uses `TransactionTracker.Solana` unless
  *   another tracker is requested.
- * - `checkAndInitializeTrackerInStore` is {@link checkAndInitializeTrackerInStore}.
+ * - `checkAndInitializeTrackerInStore` starts the tracker of the signature.
  * - `getExplorerUrl` and `getExplorerTxUrl` build Solana Explorer links with `getSolanaExplorerLink` from
  *   `@tuwaio/orbit-solana`.
  * - `retryTxAction` closes the modal and runs `executeTxAction` again with `tx.actionFunction({ client, ...tx.payload })`,

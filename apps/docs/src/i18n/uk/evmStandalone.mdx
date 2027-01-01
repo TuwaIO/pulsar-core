@@ -20,7 +20,7 @@
 | **Пришвидшення або скасування в гаманці** | Повідомляється через `onReplaced`, якщо заміна потрапляє в блок під час одного виклику і цей виклик може впізнати транзакцію. | Після кожної спроби читає nonce відправника, тож про заміну повідомляє в будь-який момент, навіть коли вузол уже не повертає старий хеш. Викликає `onReplaced` і зупиняється, тож замінену транзакцію ніколи не буде позначено успішною. |
 | **Кілька підтверджень**                   | Параметр `confirmations` одного виклику.                                                                                      | Кожні 5 с опитує кількість підтверджень і повідомляє кожне значення через `onConfirmationsUpdate`.                                                                                                                                       |
 
-`evmTracker` викликає `onSuccess` для кожної транзакції, включеної в блок, зокрема й для відхилених (reverted): перевіряйте `receipt.status`.
+`evmTracker` викликає `onMined` для кожної транзакції, включеної в блок, зокрема й для відхилених (reverted): перевіряйте `receipt.status`.
 
 ---
 
@@ -41,7 +41,7 @@ export async function trackTransaction(hash: `0x${string}`) {
     tx: { txKey: hash, chainId: sepolia.id, requiredConfirmations: 2 },
     onTxDetailsFetched: (details) => console.log('Nonce', details.nonce),
     onConfirmationsUpdate: (confirmations) => console.log(`${confirmations}/2 confirmations`),
-    onSuccess: async (_details, receipt) => {
+    onMined: async (_details, receipt) => {
       console.log(receipt.status === 'success' ? 'Confirmed' : 'Reverted', receipt.blockNumber);
     },
     onReplaced: (replacement) => console.log(`Replaced (${replacement.reason}) by`, replacement.transaction.hash),
@@ -75,7 +75,7 @@ export function trackUserOperation(userOpHash: `0x${string}`, pimlicoApiKey?: st
         config: wagmiConfig,
         tx: { txKey: hash, chainId: sepolia.id },
         onTxDetailsFetched: () => {},
-        onSuccess: async (_details, receipt) => console.log('Bundle transaction', receipt.status),
+        onMined: async (_details, receipt) => console.log('Bundle transaction', receipt.status),
         onReplaced: () => {},
         onFailure: (error) => console.error(error),
       });
@@ -113,13 +113,15 @@ export async function payInOneBatch(token: Address, to: Address, amount: bigint)
 }
 ```
 
+Гаманець, який виконує виклики не однією транзакцією, може виконати лише частину з них. Тоді `onFailure` отримує `mightHaveLanded: true`, а сховище записує це в транзакцію: не пропонуйте надіслати такий батч ще раз, бо вже виконані виклики відбудуться вдруге.
+
 У сховищі поверніть ID батчу з `actionFunction` і передайте `tracker: TransactionTracker.EIP5792`: трекер сховища записує `hash` транзакції, що виконала батч, а потім відстежує її в мережі, а після перезавантаження продовжує з того етапу, якого досяг.
 
 ---
 
 ## Мультипідпис Safe: фетчер з опитуванням [#safe-multisig-polling-fetcher]
 
-Safe відстежується опитуванням API. Передайте його фетчер у `initializePollingTracker` з `@tuwaio/pulsar-core`, який за замовчуванням викликає його кожні 5 с (або за розкладом функції `pollingInterval`) і припиняє спроби після 10 невдалих запитів поспіль (тоді він викликає `onFailure()` без аргументів), або, з `retryForeverEveryMs`, продовжує запитувати з цією затримкою.
+Safe відстежується опитуванням API. Передайте його фетчер у `initializePollingTracker` з `@tuwaio/pulsar-core`, який за замовчуванням викликає його кожні 5 с (або за розкладом функції `pollingInterval`) і припиняє спроби після 10 невдалих запитів поспіль (тоді він викликає `onFailure()` без аргументів), або, з `retryForeverEveryMs`, продовжує запитувати з цією затримкою (або за `pollingInterval`, якщо він довший).
 
 Трекер Safe також доступний як `@tuwaio/pulsar-evm/safe` — точка входу, яка не завантажує ні `@wagmi/core`, ні `@tuwaio/orbit-evm`: встановіть `@tuwaio/pulsar-evm`, `@tuwaio/pulsar-core`, `@tuwaio/orbit-core`, `viem` і `dayjs`, і застосунок, побудований лише на `viem`, зможе відстежувати транзакції Safe.
 
@@ -132,7 +134,8 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
   initializePollingTracker({
     tx: { txKey: safeTxHash, chainId, from: safeAddress, pending: true },
     fetcher: createSafeFetcher({ pendingTimeoutMs: null }),
-    pollingInterval: safePollingInterval, // every 5 s for the first hour, then every 30 s
+    pollingInterval: safePollingInterval, // every 5 s at first, every 5 minutes after a day
+    maxRetries: 100, // the service may not know a new proposal yet: for 10 minutes a 404 is a failed attempt
     onIntervalTick: (status) =>
       console.log(`Confirmed by ${status.confirmations?.length ?? 0} of ${status.confirmationsRequired} owners`),
     onSuccess: (status) => console.log('Executed in', status.transactionHash),
@@ -143,7 +146,7 @@ export function trackSafeTransaction(safeTxHash: `0x${string}`, safeAddress: `0x
 }
 ```
 
-- **Safe:** фетчер звертається до Safe Transaction Service мережі (підтримувані мережі перелічено в `SafeTransactionServiceUrls`) і передає кожну перевірку в `onIntervalTick` разом із зібраними підтвердженнями власників (`confirmations`) і порогом (`confirmationsRequired`). Відповідь 404 викликає `onFailure()` без відповіді й зупиняє відстеження. Транзакція, що все ще очікує через `pendingTimeoutMs` після того, як її запропонували (один день для `safeFetcher` і за замовчуванням), викликає `onFailure` зі своїм статусом і зупиняє відстеження; `createSafeFetcher({ pendingTimeoutMs: null })` чекає без обмеження.
+- **Safe:** фетчер звертається до Safe Transaction Service мережі (підтримувані мережі перелічено в `SafeTransactionServiceUrls`; `transactionServiceUrls` задає для мережі вашу власну адресу, наприклад сервера, який додає ваш API-ключ Safe) і передає кожну перевірку в `onIntervalTick` разом із зібраними підтвердженнями власників (`confirmations`) і порогом (`confirmationsRequired`). Нова пропозиція з’являється в індексі із затримкою, тож протягом 10 хвилин (`notFoundGraceMs`) відповідь 404 вважається невдалою спробою; після цього вона викликає `onFailure()` без відповіді й зупиняє відстеження. Десять невдалих спроб поспіль припинили б опитування раніше, тому в прикладі їх дозволено більше. Транзакція, що все ще очікує через `pendingTimeoutMs` після того, як її запропонували (один день для `safeFetcher` і за замовчуванням), викликає `onFailure` зі своїм статусом і зупиняє відстеження; `createSafeFetcher({ pendingTimeoutMs: null })` чекає без обмеження. На сервері `createSafeFetcher({ apiKey })` приймає ваш API-ключ Safe і надсилає його лише на `api.safe.global`; ніколи не використовуйте його на сторінці, бо кожен, хто її відкриє, може прочитати все, що вона надсилає.
 
 Ці фетчери зупиняються з `withoutRemoving: true`, тому `removeTxFromPool`, переданий у `initializePollingTracker`, викликається лише тоді, коли опитування припиняється: після `maxRetries` помилок поспіль або через `FinalPollingError`.
 

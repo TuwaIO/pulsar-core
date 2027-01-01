@@ -18,13 +18,7 @@ import dayjs from 'dayjs';
 import { Hex, zeroAddress, zeroHash } from 'viem';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import {
-  createSafeFetcher,
-  safeFetcher,
-  safePollingInterval,
-  safeTrackerForStore,
-  SafeTxStatusResponse,
-} from './safeTracker';
+import { createSafeFetcher, safeFetcher, safeTrackerForStore, SafeTxStatusResponse } from './safeTracker';
 
 // Mock the core polling utility.
 vi.mock('@tuwaio/pulsar-core', async (importActual) => {
@@ -101,6 +95,22 @@ describe('safeTrackerForStore', () => {
     expect(mockParams.removeTxFromPool).not.toHaveBeenCalled();
   });
 
+  test('says a failed proposal might still land unless the Safe has executed it', () => {
+    safeTrackerForStore(mockParams);
+    const config = vi.mocked(initializePollingTracker).mock.calls[0][0];
+    const written = () => vi.mocked(mockParams.updateTxParams).mock.lastCall?.[1];
+
+    config.onFailure(createMockSafeResponse({ isExecuted: true, isSuccessful: false }));
+    expect(written()).toMatchObject({ status: TransactionStatus.Failed });
+    expect(written()).not.toHaveProperty('mightHaveLanded');
+
+    // The owners can go on signing it, and a service that does not know it says nothing about the chain
+    config.onFailure(createMockSafeResponse({ isExecuted: false }));
+    expect(written()).toMatchObject({ status: TransactionStatus.Failed, mightHaveLanded: true });
+    config.onFailure();
+    expect(written()).toMatchObject({ status: TransactionStatus.Failed, mightHaveLanded: true });
+  });
+
   test('should call user onSuccess callback when transaction succeeds', () => {
     safeTrackerForStore(mockParams);
     const config = vi.mocked(initializePollingTracker).mock.calls[0][0];
@@ -160,8 +170,39 @@ describe('safeTrackerForStore', () => {
     );
     expect(mockParams.onReplaced).toHaveBeenCalledWith(expect.objectContaining({ txKey: mockTx.txKey }), mockTx);
   });
+
+  test('should leave transaction pending without starting polling when Safe chain is unsupported', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const releaseTrackedTx = vi.fn();
+
+    safeTrackerForStore({
+      ...mockParams,
+      tx: { ...mockTx, chainId: 999_999 },
+      releaseTrackedTx,
+    });
+
+    expect(initializePollingTracker).not.toHaveBeenCalled();
+    expect(mockParams.updateTxParams).not.toHaveBeenCalled();
+    expect(mockParams.onError).not.toHaveBeenCalled();
+    expect(releaseTrackedTx).toHaveBeenCalledWith(mockTx.txKey);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  test.each(['eip155:1', '1'])(
+    'should normalize string chainId %s via toEvmChainId before starting polling',
+    (stringChainId) => {
+      safeTrackerForStore({
+        ...mockParams,
+        tx: { ...mockTx, chainId: stringChainId },
+      });
+
+      expect(initializePollingTracker).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
+// Each check of a new transaction takes an object of its own: the fetcher remembers the nonce of the one it was given
 describe('safeFetcher', () => {
   let pollingCallbacks: Omit<PollingFetcherParams<SafeTxStatusResponse, Transaction>, 'tx'>;
 
@@ -187,10 +228,82 @@ describe('safeFetcher', () => {
       json: async () => primaryResponse,
     } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onSuccess).toHaveBeenCalledWith(primaryResponse);
     expect(fetch).toHaveBeenCalledTimes(1); // Should not make the second API call
+  });
+
+  test.each(['eip155:1', '1'])(
+    'should normalize string chainId %s via toEvmChainId when looking up the Safe service URL',
+    async (stringChainId) => {
+      const primaryResponse = createMockSafeResponse({ isExecuted: true, isSuccessful: true });
+      vi.mocked(fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => primaryResponse,
+      } as Response);
+
+      await safeFetcher({ tx: { ...mockTx, chainId: stringChainId }, ...pollingCallbacks });
+
+      expect(pollingCallbacks.onSuccess).toHaveBeenCalledWith(primaryResponse);
+      expect(fetch).toHaveBeenCalledWith(
+        `https://api.safe.global/tx-service/eth/api/v2/multisig-transactions/${mockTxKey}/`,
+        expect.anything(),
+      );
+    },
+  );
+
+  test('should keep polling when executed response reports success without transactionHash', async () => {
+    const primaryResponse = createMockSafeResponse({
+      isExecuted: true,
+      isSuccessful: true,
+      transactionHash: null,
+    });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => primaryResponse,
+    } as Response);
+
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
+
+    expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
+    expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+    expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
+    expect(pollingCallbacks.onIntervalTick).toHaveBeenCalledWith(primaryResponse);
+  });
+
+  test('should keep polling when executed response has not indexed isSuccessful yet', async () => {
+    const primaryResponse = createMockSafeResponse({
+      isExecuted: true,
+      isSuccessful: null,
+      transactionHash: null,
+    });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => primaryResponse,
+    } as Response);
+
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
+
+    expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
+    expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+    expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
+  });
+
+  test('should encode txKey via encodeURIComponent when requesting Safe Transaction Service', async () => {
+    const primaryResponse = createMockSafeResponse({ isExecuted: true, isSuccessful: true });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => primaryResponse,
+    } as Response);
+
+    const trickyKey = '../other?foo=bar';
+    await safeFetcher({ tx: { ...mockTx, txKey: trickyKey }, ...pollingCallbacks });
+
+    expect(fetch).toHaveBeenCalledWith(
+      `https://api.safe.global/tx-service/eth/api/v2/multisig-transactions/${encodeURIComponent(trickyKey)}/`,
+      expect.anything(),
+    );
   });
 
   test('should call onFailure if primary tx is executed but failed', async () => {
@@ -200,7 +313,7 @@ describe('safeFetcher', () => {
       json: async () => primaryResponse,
     } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onFailure).toHaveBeenCalledWith(primaryResponse);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -218,7 +331,7 @@ describe('safeFetcher', () => {
       .mockResolvedValueOnce({ ok: true, json: async () => primaryResponse } as Response)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [executedTx] }) } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onReplaced).toHaveBeenCalledWith(executedTx);
     expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
@@ -232,7 +345,7 @@ describe('safeFetcher', () => {
       .mockResolvedValueOnce({ ok: true, json: async () => primaryResponse } as Response)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [primaryResponse] }) } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onIntervalTick).toHaveBeenCalledWith(primaryResponse);
     expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
@@ -248,31 +361,36 @@ describe('safeFetcher', () => {
       .mockResolvedValueOnce({ ok: true, json: async () => primaryResponse } as Response)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [primaryResponse] }) } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onFailure).toHaveBeenCalledWith(primaryResponse);
     expect(pollingCallbacks.stopPolling).toHaveBeenCalledWith({ withoutRemoving: true });
   });
 
-  test('should fail and stop, keeping the transaction, when the service returns 404', async () => {
+  test('without a grace the first 404 is final, and the transaction is kept', async () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 404 } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await createSafeFetcher({ notFoundGraceMs: 0 })({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onFailure).toHaveBeenCalledWith();
     expect(pollingCallbacks.stopPolling).toHaveBeenCalledWith({ withoutRemoving: true });
   });
 
-  test('a 404 inside the grace counts as a failed attempt: a new proposal is indexed with a delay', async () => {
+  // A new proposal is indexed with a delay, so for the first ten minutes a 404 is a failed attempt
+  test.each([
+    ['createSafeFetcher()', () => createSafeFetcher(), 600_000],
+    ['safeFetcher', () => safeFetcher, 600_000],
+    ['its own grace', () => createSafeFetcher({ notFoundGraceMs: 60_000 }), 60_000],
+  ])('a 404 is final only after the grace: %s', async (_name, create, grace) => {
     vi.useFakeTimers();
     try {
-      const fetcher = createSafeFetcher({ notFoundGraceMs: 600_000 });
+      const fetcher = create();
       vi.mocked(fetch).mockResolvedValue({ ok: false, status: 404 } as Response);
 
       await expect(fetcher({ tx: mockTx, ...pollingCallbacks })).rejects.toThrow(/does not know/);
       expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(599_000);
+      await vi.advanceTimersByTimeAsync(grace - 1_000);
       await expect(fetcher({ tx: mockTx, ...pollingCallbacks })).rejects.toThrow(/does not know/);
 
       await vi.advanceTimersByTimeAsync(2_000);
@@ -298,7 +416,9 @@ describe('safeFetcher', () => {
       await fetcher({ tx: mockTx, ...pollingCallbacks });
 
       await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60 * 1000);
-      vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 404 } as Response);
+      vi.mocked(fetch)
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [] }) } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 404 } as Response);
       await expect(fetcher({ tx: mockTx, ...pollingCallbacks })).rejects.toThrow(/does not know/);
       expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
     } finally {
@@ -323,7 +443,7 @@ describe('safeFetcher', () => {
       .mockResolvedValueOnce({ ok: true, json: async () => primaryResponse } as Response)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [own] }) } as Response);
 
-    await safeFetcher({ tx: mockTx, ...pollingCallbacks });
+    await safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks });
 
     expect(pollingCallbacks.onReplaced).not.toHaveBeenCalled();
     expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
@@ -332,10 +452,44 @@ describe('safeFetcher', () => {
   test('should throw an error if the primary fetch fails', async () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 500 } as Response);
 
-    await expect(safeFetcher({ tx: mockTx, ...pollingCallbacks })).rejects.toThrow();
+    await expect(safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks })).rejects.toThrow();
 
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(pollingCallbacks.onSuccess).not.toHaveBeenCalled();
+  });
+
+  // The tracker asks again only once a request has ended, and a browser keeps one with no answer open for minutes
+  test.each([
+    ['the transaction', []],
+    ['the other transactions of its nonce', [{ ok: true, json: async () => createMockSafeResponse() } as Response]],
+  ])('counts a request for %s that stays without an answer as a failed attempt', async (_name, answered) => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error('timed out')), ms);
+      return controller.signal;
+    });
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        }),
+    );
+    for (const answer of answered) vi.mocked(fetch).mockResolvedValueOnce(answer);
+
+    try {
+      let failed: unknown;
+      void safeFetcher({ tx: { ...mockTx }, ...pollingCallbacks }).catch((error: unknown) => (failed = error));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(failed).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toEqual(new Error('timed out'));
+      expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+      expect(pollingCallbacks.stopPolling).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -404,6 +558,31 @@ describe('Safe transactions of multi-owner Safes', () => {
     expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
   });
 
+  test('the store tracker gives a new proposal ten minutes to be indexed', async () => {
+    vi.useFakeTimers();
+    try {
+      safeTrackerForStore({
+        tx: mockTx,
+        transactionsPool: { [mockTx.txKey]: mockTx },
+        updateTxParams: vi.fn(),
+        removeTxFromPool: vi.fn(),
+      });
+      const fetcher = vi.mocked(initializePollingTracker).mock.lastCall![0].fetcher as typeof safeFetcher;
+      vi.mocked(fetch).mockResolvedValue({ ok: false, status: 404 } as Response);
+
+      await expect(fetcher({ tx: mockTx, ...pollingCallbacks })).rejects.toThrow(/does not know/);
+      await vi.advanceTimersByTimeAsync(599_000);
+      await expect(fetcher({ tx: mockTx, ...pollingCallbacks })).rejects.toThrow(/does not know/);
+      expect(pollingCallbacks.onFailure).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      await fetcher({ tx: mockTx, ...pollingCallbacks });
+      expect(pollingCallbacks.onFailure).toHaveBeenCalledWith();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('names the configured time when it gives up', () => {
     const updateTxParams = vi.fn();
     const onError = vi.fn();
@@ -425,7 +604,7 @@ describe('Safe transactions of multi-owner Safes', () => {
     );
   });
 
-  test('polls every 5 s for the first hour, then every 30 s', () => {
+  test('polls a new transaction every 5 s', () => {
     safeTrackerForStore({
       tx: { ...mockTx, localTimestamp: Math.floor(Date.now() / 1000) },
       transactionsPool: { [mockTx.txKey]: mockTx },
@@ -436,8 +615,6 @@ describe('Safe transactions of multi-owner Safes', () => {
 
     expect(typeof pollingInterval).toBe('function');
     expect((pollingInterval as (elapsedMs: number) => number)(10_000)).toBe(5000);
-    expect(safePollingInterval(59 * 60 * 1000)).toBe(5000);
-    expect(safePollingInterval(60 * 60 * 1000)).toBe(30000);
   });
 
   // Each page load put a days-old transaction back on the 5-second schedule: it goes by the age of the transaction
@@ -450,8 +627,8 @@ describe('Safe transactions of multi-owner Safes', () => {
       removeTxFromPool: vi.fn(),
     });
     const { pollingInterval } = vi.mocked(initializePollingTracker).mock.calls[0][0];
-    expect((pollingInterval as (elapsedMs: number) => number)(5000)).toBe(30000);
-    // The delay comes before the first attempt too: a reload must not wait 30 seconds to read a finished one
+    expect((pollingInterval as (elapsedMs: number) => number)(5000)).toBe(120_000);
+    // The delay comes before the first attempt too: a reload must not wait two minutes to read a finished one
     expect((pollingInterval as (elapsedMs: number) => number)(0)).toBe(5000);
   });
 
