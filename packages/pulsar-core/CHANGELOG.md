@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.0.0](https://github.com/TuwaIO/pulsar-core/compare/pulsar-core-v0.12.5...pulsar-core-v1.0.0) (2027-01-01)
+
+
+### Features
+
+* **pulsar-core:** mark a failed transaction that may have landed with mightHaveLanded ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** send a Safe API key from a server with createSafeFetcher ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** track Safe transactions on 59 networks through api.safe.global ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** use your own Safe service with safeTransactionServiceUrls ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+
+
+### Bug Fixes
+
+* **pulsar-core:** refuse a transaction without an adapter for its chain before the wallet is asked ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-core:** remove finished transactions past their term from browser storage ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-core:** run without React, with createBoundedUseStore in pulsar-react ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-core:** track a transaction again when a reorganization brings it back ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** ask the Safe service less often while a transaction waits for signatures ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** confirm a batch or a user operation only with its transaction hash ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** evmTracker calls onMined for every mined transaction, a reverted one too ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-evm:** give a new Safe proposal 10 minutes to appear in the Safe service ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-solana:** end a read that has no answer after 30 seconds ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-solana:** keep a confirmed transaction pending until it is finalized ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+* **pulsar-solana:** set an upper bound for the @solana/kit peer ([674bae1](https://github.com/TuwaIO/pulsar-core/commit/674bae1bee9c564b33e01418ad5490aed6e15eab))
+
 ## [0.12.5](https://github.com/TuwaIO/pulsar-core/compare/pulsar-core-v0.12.4...pulsar-core-v0.12.5) (2026-11-17)
 
 
